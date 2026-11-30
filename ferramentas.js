@@ -239,11 +239,17 @@ function abrirAdministracao(){
       return '<div class="item" style="margin-top:8px"><div style="flex:1">'+
         '<div style="font-size:14px;font-weight:500">'+escapeHtml(o.nome||o.email)+(ehAdmin?' <span class="selo" style="background:var(--pine)">admin</span>':'')+'</div>'+
         '<div style="font-size:11px;color:var(--muted)">'+escapeHtml(o.email)+'</div>'+
-        '<div style="font-size:11px;color:var(--muted);margin-top:2px">'+(o.visao_simples?'Visão de acompanhamento':'App completo')+'</div></div>'+
-        (ehAdmin?'':'<button class="chave'+(o.visao_simples?'':' chaveOn')+'" onclick="alternarVisao(\''+encodeURIComponent(o.email)+'\')"><span></span></button>')+
+        '<div style="font-size:11px;color:var(--muted);margin-top:2px">'+(o.somente_scanner?'Só leitor de boleto':(o.visao_simples?'Visão de acompanhamento':'App completo'))+'</div>'+
+        (ehAdmin?'':'<button class="btnS" style="margin-top:6px;padding:5px 10px;font-size:11.5px" onclick="alternarLeitor(\''+encodeURIComponent(o.email)+'\')">'+(o.somente_scanner?'Tirar de "só leitor"':'Deixar só como leitor de boleto')+'</button>')+'</div>'+
+        ((ehAdmin||o.somente_scanner)?'':'<button class="chave'+(o.visao_simples?'':' chaveOn')+'" onclick="alternarVisao(\''+encodeURIComponent(o.email)+'\')"><span></span></button>')+
         '</div>';
     }).join(''):'<div class="vazio">Nenhum usuário cadastrado.</div>')+
     '<div class="dica">Chave ligada = app completo. Desligada = só acompanhamento (vê os números, não lança).</div>'+
+    '<h2 class="sec" style="margin-top:16px">Cadastrar leitor de boleto</h2>'+
+    '<div class="dica" style="margin-top:0">Crie primeiro o e-mail e a senha em Supabase → Authentication → Users. Depois cadastre o mesmo e-mail aqui: essa pessoa só vê a tela de leitura e envio de boletos.</div>'+
+    '<input id="leitorEmail" inputmode="email" autocapitalize="none" placeholder="E-mail do leitor"/>'+
+    '<input id="leitorNome" placeholder="Nome (opcional)" style="margin-top:8px"/>'+
+    '<button class="primario" id="leitorBtn" onclick="cadastrarLeitor()">Cadastrar leitor</button>'+
     '<div class="dica">As mudanças valem assim que a pessoa recarregar o aplicativo.</div>');
 }
 async function alternarVisao(email){
@@ -257,6 +263,32 @@ async function alternarVisao(email){
     await registrar(novo?'BLOQUEOU':'LIBEROU','Usuário',(o.nome||email)+' — '+(novo?'visão de acompanhamento':'app completo'),null);
     fecharFolha(); abrirAdministracao();
   }catch(e){ alert(e.message); }
+}
+async function alternarLeitor(email){
+  email=decodeURIComponent(email);
+  if(!souAdmin){ alert('Área exclusiva do administrador.'); return; }
+  const o=operadores.filter(function(x){ return x.email===email; })[0]; if(!o) return;
+  const novo=!o.somente_scanner;
+  try{
+    await api('operadores?email=eq.'+encodeURIComponent(email),{method:'PATCH',body:JSON.stringify({somente_scanner:novo})});
+    o.somente_scanner=novo;
+    await registrar(novo?'BLOQUEOU':'LIBEROU','Usuário',(o.nome||email)+' — '+(novo?'só leitor de boleto':'app completo'),null);
+    fecharFolha(); abrirAdministracao();
+  }catch(e){ alert(e.message); }
+}
+async function cadastrarLeitor(){
+  if(!souAdmin){ alert('Área exclusiva do administrador.'); return; }
+  const email=document.getElementById('leitorEmail').value.trim().toLowerCase();
+  const nome=document.getElementById('leitorNome').value.trim();
+  if(!email||email.indexOf('@')<1){ alert('Informe o e-mail do leitor.'); return; }
+  if(operadores.some(function(x){ return String(x.email).toLowerCase()===email; })){ alert('Esse e-mail já está cadastrado. Use o botão "Deixar só como leitor" na lista acima.'); return; }
+  const b=document.getElementById('leitorBtn'); b.textContent='Cadastrando…'; b.disabled=true;
+  try{
+    await api('operadores',{method:'POST',body:JSON.stringify({email:email,nome:nome||null,visao_simples:false,somente_scanner:true})});
+    await registrar('CRIOU','Usuário',(nome||email)+' — só leitor de boleto',null);
+    await carregarOperadores();
+    fecharFolha(); abrirAdministracao();
+  }catch(e){ alert(e.message); b.textContent='Cadastrar leitor'; b.disabled=false; }
 }
 async function alternarPermissao(campo){
   if(!souAdmin){ alert('Área exclusiva do administrador.'); return; }
@@ -509,7 +541,7 @@ function abrirMenu(){
       item(IC.rel,'Evolução da farmácia','Últimos 6 meses',"abrirEvolucao()")+
       '<div class="drSecao">Conta</div>'+
       item(IC.sair,'Sair do aplicativo','',"sair()")+
-      '<div class="drRodape">Farma Família · build 2026-09-07-1</div></div>';
+      '<div class="drRodape">Farma Família · build 2026-11-30-1</div></div>';
     document.body.appendChild(ov);
     requestAnimationFrame(function(){ const d=document.getElementById('drawer'); if(d) d.classList.add('drAberto'); });
     return;
@@ -540,7 +572,7 @@ function abrirMenu(){
     item(IC.contas,'Lançamentos repetidos','Procura duplicidades',"conferirDuplicados()")+
     item(IC.baixar,'Exportar CSV','Planilha do período',"irPara('rel')")+
 
-    '<div class="drRodape">Farma Família · controle comercial · build 2026-09-07-1</div>'+
+    '<div class="drRodape">Farma Família · controle comercial · build 2026-11-30-1</div>'+
   '</div>';
   document.body.appendChild(ov);
   requestAnimationFrame(function(){ const d=document.getElementById('drawer'); if(d) d.classList.add('drAberto'); });
@@ -688,9 +720,14 @@ function painelVencimentos(lista){
       '<div class="vcQtd">'+arr.length+' conta'+(arr.length===1?'':'s')+'</div></button>';
   }
   // acumulados: semana inclui hoje e atrasados; mês inclui tudo até o fim do mês
-  const ateHoje=grupo.atrasado.concat(grupo.hoje);
-  const ateSemana=ateHoje.concat(grupo.semana);
-  const ateMes=ateSemana.concat(grupo.mes);
+  // Cada card usa o mesmo critério do filtro que abre ao tocar nele, então
+  // o número do card sempre bate com a lista que aparece. "Neste mês" nunca
+  // passa do último dia do mês, mesmo que a semana avance para o mês seguinte.
+  const tVenc=function(c){ return new Date(c.venc+'T12:00:00').getTime(); };
+  const ateHoje=abertas.filter(function(c){ return tVenc(c)<amanha; });
+  const ateSemana=abertas.filter(function(c){ return tVenc(c)<fimDaSemana(); });
+  const ateMes=abertas.filter(function(c){ return tVenc(c)<fimDoMes(); });
+  const depoisMes=abertas.filter(function(c){ return tVenc(c)>=fimDoMes(); });
 
   return '<section class="vcTotal">'+
       '<div class="vcTotalRot">Total em aberto</div>'+
@@ -702,7 +739,7 @@ function painelVencimentos(lista){
       bloco('Vence hoje', ateHoje, 'var(--rose)', '#FDECEC', 'hoje')+
       bloco('Nesta semana', ateSemana, '#8A5A00', '#FDF1DC', 'semana')+
       bloco('Neste mês', ateMes, 'var(--pine)', 'var(--amberSoft)', 'mes')+
-      bloco('Depois', grupo.depois, 'var(--muted)', '#EEEAE9', 'depois')+
+      bloco('Depois', depoisMes, 'var(--muted)', '#EEEAE9', 'depois')+
     '</div>'+
     (filtroVenc!=='todos'
       ? '<button class="btnS" style="width:100%" onclick="filtroVenc=\'todos\';render()">Mostrando: '+rotuloFiltro(filtroVenc)+' — ver todas</button>'

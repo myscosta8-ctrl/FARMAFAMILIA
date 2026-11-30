@@ -982,15 +982,17 @@ let contaJaPaga=false, contaOrigemPag=null;
 // o valor, vencimento e a linha completa já ficam guardados. Se ler de
 // novo (2ª tentativa), atualiza esse mesmo rascunho em vez de duplicar.
 let rascunhoAtualId=null;
-async function salvarRascunhoBoleto(valor,vencimentoISO,linhaCompleta,doc){
+async function salvarRascunhoBoleto(valor,vencimentoISO,linhaCompleta,doc,nome){
+  if(somenteScanner) return;   // o leitor só envia quando o usuário confirma
   const payload={
     tipo:'PAGAR', origem:'BOLETO', categoria:null,
-    descricao:'Boleto lido — revisar antes de confirmar',
+    descricao:nome||'Boleto lido — revisar antes de confirmar',
     valor:valor, vencimento:vencimentoISO, status:'PENDENTE',
     linha_digitavel:linhaCompleta||null, documento:doc||null
   };
   try{
     if(rascunhoAtualId){
+      delete payload.descricao;   // não sobrescreve um nome já informado
       await api('contas?id=eq.'+rascunhoAtualId,{method:'PATCH',body:JSON.stringify(payload)});
     }else{
       const resp=await api('contas',{method:'POST',body:JSON.stringify(payload)});
@@ -1207,7 +1209,7 @@ function aplicarLeitura(r,digitos){
   else if(digitos && digitos.length===47) cb=linhaParaBarras(digitos);
   ultimoCodigoLido=cb;
 
-  let extra='';
+  let extra='', avisoRep=null;
   if(cb){
     const doc=documentoDe(cb);
     if(doc) extra+=' · nº '+doc;
@@ -1217,13 +1219,22 @@ function aplicarLeitura(r,digitos){
     // Segurança: salva um rascunho pendente na hora, pra nunca perder o
     // número mesmo que o formulário seja fechado sem terminar.
     if(contaAba==='BOLETO' && r.valor!=null && r.vencimento){
-      salvarRascunhoBoleto(r.valor, r.vencimento.toISOString().slice(0,10), cl?cl.value:null, doc);
+      const vencISO=r.vencimento.toISOString().slice(0,10);
+      const linhaDig=cl?cl.value.replace(/\D/g,''):null;
+      // Se esse mesmo boleto (código + vencimento + valor) já está cadastrado,
+      // não cria outro rascunho: só avisa.
+      avisoRep=contaRepetida({linha:linhaDig, vencimento:vencISO, valor:r.valor});
+      if(!avisoRep) salvarRascunhoBoleto(r.valor, vencISO, cl?cl.value:null, doc, r2?r2.nome:null);
     }
   }
   const aviso=document.getElementById('cFoto');
   if(aviso){
     aviso.textContent='Lido: '+brl(r.valor)+(r.vencimento?' · vence '+dm(r.vencimento.toISOString().slice(0,10)):'')+extra;
     aviso.style.color='var(--emerald)';
+    if(avisoRep){
+      aviso.textContent+=' · ATENÇÃO: já cadastrado como "'+(avisoRep.conta.desc||'sem nome')+'"'+(avisoRep.conta.status==='PAGO'?' (já pago)':' (pendente)')+' — não foi criado outro.';
+      aviso.style.color='var(--rose)';
+    }
   }
   const cd2=document.getElementById('cd');
   if(cd2 && !cd2.value) cd2.focus();
@@ -1552,9 +1563,123 @@ async function aposCarregar(){
   try{ await carregarMetaLucro(); }catch(e){}
   try{ lembrarBackup(); }catch(e){}
 }
+// ============================================================
+//  PERFIL "SÓ LEITOR DE BOLETO"
+//  Quem entra com esse login só enxerga esta tela: lê o código de
+//  barras (câmera, foto ou digitando) e envia. O banco também bloqueia
+//  o resto (leitura, edição, exclusão) — não é só esconder tela.
+// ============================================================
+function enviadosScanner(){
+  try{ return JSON.parse(localStorage.getItem('farmafamilia_enviadosScanner'))||[]; }catch(e){ return []; }
+}
+function guardarEnviadoScanner(item){
+  try{
+    const l=enviadosScanner(); l.unshift(item);
+    localStorage.setItem('farmafamilia_enviadosScanner', JSON.stringify(l.slice(0,20)));
+  }catch(e){}
+}
+function montarScanner(){
+  document.getElementById('raiz').innerHTML=
+    '<div id="app">'+
+      '<header>'+
+        '<div style="display:flex;align-items:center;gap:10px">'+
+          '<div class="marca"><img src="icone-192.png" alt=""/></div>'+
+          '<div><div class="mNome">Farma Família</div><div class="mSub">Leitor de boletos</div></div>'+
+        '</div>'+
+        '<button class="sair" onclick="sair()" style="color:#fff;font-size:13px;font-weight:600;padding:8px 14px">Sair</button>'+
+      '</header>'+
+      '<main id="scMain" style="padding-bottom:24px"></main>'+
+    '</div>';
+  desenharScanner();
+}
+function desenharScanner(){
+  const m=document.getElementById('scMain'); if(!m) return;
+  const lista=enviadosScanner();
+  m.innerHTML=
+    '<div class="dica" style="margin:14px 0 12px">Aponte a câmera para o código de barras do boleto e envie. '+
+    'Quem cuida das contas confere e dá baixa depois.</div>'+
+    '<button type="button" class="foto" onclick="abrirEnvioScanner(\'camera\')">'+IC.camera+' Ler código de barras</button>'+
+    '<label class="fotoAlt"><span>ou enviar uma foto do boleto</span><input type="file" accept="image/*" capture="environment" onchange="abrirEnvioScanner(\'foto\',event)" style="display:none"/></label>'+
+    '<label class="fotoAlt" onclick="abrirEnvioScanner(\'digitar\')"><span>ou digitar a linha do boleto</span></label>'+
+    '<div style="margin-top:22px;font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.4px">ENVIADOS POR ESTE APARELHO</div>'+
+    (lista.length ? lista.map(function(e){
+      return '<div class="item" style="margin-top:6px;display:block">'+
+        '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">'+
+          '<span style="font-size:14px;font-weight:500">'+escapeHtml(e.desc)+'</span><strong class="val2">'+brl(e.valor)+'</strong></div>'+
+        '<div style="font-size:11.5px;color:var(--muted);margin-top:2px">vence '+dm(e.venc)+' · enviado '+escapeHtml(e.quando)+'</div></div>';
+    }).join('') : '<div class="dica" style="margin-top:8px">Nenhum boleto enviado ainda.</div>');
+}
+function abrirEnvioScanner(modo,ev){
+  rascunhoAtualId=null; ultimoCodigoLido=null; contaAba='BOLETO';
+  abrirFolha('Enviar boleto',
+    '<button type="button" class="foto" onclick="abrirScannerBoleto()">'+IC.camera+' Ler código de barras</button>'+
+    '<div id="cFoto" class="dica" style="margin:8px 0 2px"></div>'+
+    '<label class="campo">Linha digitável (preenche valor e vencimento)</label>'+
+    '<input id="cl" inputmode="numeric" oninput="autoLinha()" placeholder="Números do boleto"/>'+
+    '<label class="campo">Distribuidor / quem cobra (opcional)</label>'+
+    '<input id="cd" placeholder="Ex: Itafarma"/>'+
+    '<label class="campo">Valor</label><input id="cv" inputmode="numeric" placeholder="0,00" oninput="mascaraMoeda(this);previa(\'cv\',\'cPrev\')"/><div id="cPrev" class="previa"></div>'+
+    '<label class="campo">Vencimento</label><input id="cvenc" type="date"/>'+
+    '<button class="primario" id="scEnviar" style="margin-top:14px">Enviar</button>'+
+    '<button class="btnS" style="width:100%;margin-top:10px" id="scEnviar2">Enviar e ler o próximo</button>',
+    function(){
+      document.getElementById('scEnviar').onclick=function(){ enviarBoletoScanner(false); };
+      document.getElementById('scEnviar2').onclick=function(){ enviarBoletoScanner(true); };
+      if(modo==='camera') setTimeout(abrirScannerBoleto,80);
+      else if(modo==='foto' && ev) fotoBoleto(ev);
+      else if(modo==='digitar') document.getElementById('cl').focus();
+    });
+}
+async function enviarBoletoScanner(continuar){
+  const v=parseValor(document.getElementById('cv').value);
+  const venc=document.getElementById('cvenc').value;
+  const el=document.getElementById('cl');
+  const linha=(el&&el.value.replace(/\D/g,''))||'';
+  const nome=document.getElementById('cd').value.trim();
+  if(!v||isNaN(v)){ alert('Leia o boleto ou informe o valor.'); return; }
+  if(!venc){ alert('Informe o vencimento.'); return; }
+  const b=document.getElementById('scEnviar'); b.textContent='Enviando…'; b.disabled=true;
+  try{
+    // Pergunta ao banco se esse mesmo boleto (linha + vencimento + valor) já foi enviado
+    if(linha.length>=44){
+      let ja=false;
+      try{ ja=await api('rpc/boleto_ja_enviado',{method:'POST',body:JSON.stringify({p_linha:linha,p_venc:venc,p_valor:v})}); }catch(e){}
+      if(ja===true){
+        const ok=await new Promise(function(res){
+          const ov=document.createElement('div'); ov.className='overlay';
+          ov.innerHTML='<div class="folha"><div class="folhaAlca"></div><span class="folhaTitulo">Esse boleto já foi enviado</span>'+
+            '<div class="dica" style="margin-top:10px">Já existe um boleto com a mesma linha, valor e vencimento ('+brl(v)+' · '+dm(venc)+').</div>'+
+            '<button class="primario" style="margin-top:16px" id="jaSalvar">Enviar assim mesmo</button>'+
+            '<button class="btnS" style="width:100%;margin-top:8px" id="jaCancelar">Cancelar</button></div>';
+          document.body.appendChild(ov);
+          ov.querySelector('#jaSalvar').onclick=function(){ ov.remove(); res(true); };
+          ov.querySelector('#jaCancelar').onclick=function(){ ov.remove(); res(false); };
+        });
+        if(!ok){ b.textContent='Enviar'; b.disabled=false; return; }
+      }
+    }
+    const desc=nome||'Boleto enviado pelo leitor';
+    await api('contas',{method:'POST',body:JSON.stringify({
+      tipo:'PAGAR', origem:'BOLETO', categoria:null, descricao:desc,
+      valor:v, vencimento:venc, status:'PENDENTE', valor_pago:0,
+      linha_digitavel:linha||null,
+      documento: ultimoCodigoLido?documentoDe(ultimoCodigoLido):null
+    })});
+    await registrar('CRIOU','Boleto',desc,v,{via:'leitor'});
+    guardarEnviadoScanner({desc:desc, valor:v, venc:venc, quando:new Date().toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})+' '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})});
+    ultimoCodigoLido=null;
+    fecharFolha(); desenharScanner();
+    if(continuar) setTimeout(function(){ abrirEnvioScanner('camera'); },120);
+  }catch(e){ alert(e.message); b.textContent='Enviar'; b.disabled=false; }
+}
+
 async function iniciar(){
   document.getElementById('raiz').innerHTML='<div style="display:grid;place-items:center;height:100vh;background:var(--pine)"><span class="girando" style="color:var(--amber);font-size:34px">◜</span></div>';
-  try{ await carregarTudo(); montarApp(); aposCarregar(); }
+  try{
+    await carregarTudo();
+    if(somenteScanner){ montarScanner(); return; }
+    montarApp(); aposCarregar();
+  }
   catch(e){ Sessao.limpar(); mostrarLogin('Não consegui conectar. Verifique a internet e entre novamente.'); }
 }
 

@@ -62,6 +62,10 @@ async function api(caminho, opcoes, jaRenovou){
     'Content-Type':'application/json',
     'Prefer':'return=representation'
   };
+  // O login "só leitor de boleto" não pode ler tabelas — então a gravação
+  // dele não pode pedir a linha de volta (isso exigiria permissão de leitura).
+  if(typeof somenteScanner!=='undefined' && somenteScanner) cab['Prefer']='return=minimal';
+  if(String(caminho).indexOf('rpc/')===0) delete cab['Prefer'];
   const r = await fetchComLimite(SUPABASE_URL+'/rest/v1/'+caminho, {
     method:opcoes.method||'GET',
     headers:cab,

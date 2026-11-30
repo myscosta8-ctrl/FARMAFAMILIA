@@ -332,7 +332,7 @@ function aplicaFiltroMes(lista){
 // ============================================================
 //  VISÃO SIMPLES (para quem usa o app só para acompanhar)
 // ============================================================
-let visaoSimples=false, meuNome='';
+let visaoSimples=false, somenteScanner=false, meuNome='';
 let operadores=[];
 async function carregarOperadores(){
   const s=Sessao.ler();
@@ -341,9 +341,10 @@ async function carregarOperadores(){
     operadores=await api('operadores?select=*&order=nome.asc')||[];
     const eu=operadores.filter(function(o){ return String(o.email||'').toLowerCase()===meu; })[0];
     visaoSimples = eu ? eu.visao_simples===true : false;
+    somenteScanner = eu ? eu.somente_scanner===true : false;
     meuNome = eu&&eu.nome ? eu.nome : '';
-  }catch(e){ visaoSimples=false; }
-  if(souAdmin) visaoSimples=false;   // o administrador nunca fica na visão simples
+  }catch(e){ visaoSimples=false; somenteScanner=false; }
+  if(souAdmin){ visaoSimples=false; somenteScanner=false; }   // o administrador nunca fica na visão simples
 }
 
 function vSimples(){
