@@ -1105,6 +1105,17 @@ async function diagnosticoLeitura(){
   }
   return p;
 }
+// Confere se os números lidos formam um boleto de verdade. A câmera às vezes
+// erra um dígito ou lê um pedaço trocado; sem esta conferência, a leitura
+// errada virava um boleto com valor e vencimento absurdos. O dígito
+// verificador do próprio boleto pega esses erros.
+function leituraConfiavel(digitos,r){
+  const d=String(digitos||'').replace(/\D/g,'');
+  if(r && r.valor!=null && r.valor>=1000000) return false;   // nenhum boleto da farmácia chega a isso
+  if(d.length===47){ const cb=linhaParaBarras(d); return !!cb && dvBarrasOk(cb); }
+  if(d.length===44){ return d[0]==='8' ? true : dvBarrasOk(d); }   // 8 = convênio/concessionária
+  return false;
+}
 async function abrirScannerBoleto(){
   const problemas=await diagnosticoLeitura();
   if(problemas.length){
@@ -1178,6 +1189,7 @@ async function abrirScannerBoleto(){
       if(d.length===44) r=decodificarCodigoBarras(d);
       else if(d.length===47) r=decodificarLinha(d);
       if(r && r.valor){
+        if(!leituraConfiavel(d,r)) continue;   // leitura torta: ignora e segue procurando
         if(navigator.vibrate) navigator.vibrate(60);
         pararScanner();
         aplicarLeitura(r,d);
@@ -1209,7 +1221,7 @@ function aplicarLeitura(r,digitos){
   else if(digitos && digitos.length===47) cb=linhaParaBarras(digitos);
   ultimoCodigoLido=cb;
 
-  let extra='', avisoRep=null;
+  let extra='', avisoRep=null, leituraRuim=false;
   if(cb){
     const doc=documentoDe(cb);
     if(doc) extra+=' · nº '+doc;
@@ -1224,13 +1236,18 @@ function aplicarLeitura(r,digitos){
       // Se esse mesmo boleto (código + vencimento + valor) já está cadastrado,
       // não cria outro rascunho: só avisa.
       avisoRep=contaRepetida({linha:linhaDig, vencimento:vencISO, valor:r.valor});
-      if(!avisoRep) salvarRascunhoBoleto(r.valor, vencISO, cl?cl.value:null, doc, r2?r2.nome:null);
+      leituraRuim=!leituraConfiavel(digitos,r);
+      if(!avisoRep && !leituraRuim) salvarRascunhoBoleto(r.valor, vencISO, cl?cl.value:null, doc, r2?r2.nome:null);
     }
   }
   const aviso=document.getElementById('cFoto');
   if(aviso){
     aviso.textContent='Lido: '+brl(r.valor)+(r.vencimento?' · vence '+dm(r.vencimento.toISOString().slice(0,10)):'')+extra;
     aviso.style.color='var(--emerald)';
+    if(leituraRuim){
+      aviso.textContent='Leitura duvidosa: os números não batem no dígito verificador. Leia de novo ou confira a linha digitável antes de salvar.';
+      aviso.style.color='var(--rose)';
+    }
     if(avisoRep){
       aviso.textContent+=' · ATENÇÃO: já cadastrado como "'+(avisoRep.conta.desc||'sem nome')+'"'+(avisoRep.conta.status==='PAGO'?' (já pago)':' (pendente)')+' — não foi criado outro.';
       aviso.style.color='var(--rose)';
