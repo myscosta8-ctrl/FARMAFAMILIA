@@ -118,16 +118,39 @@ function linhaSplitVenda(sp,escuro){
     (sp.semInfo?'<span style="opacity:.75">Sem info: '+brl(sp.semInfo)+'</span>':'')+
   '</div>';
 }
+// Cartão neutro com a projeção do mês (sem cor de destaque).
+function cartaoProjecaoInicio(){
+  const p=projecaoMes();
+  const linha=function(rot,val,cor){ return '<div style="display:flex;justify-content:space-between;gap:10px;margin-top:6px;font-size:13px"><span style="color:var(--muted)">'+rot+'</span><strong'+(cor?' style="color:'+cor+'"':'')+'>'+val+'</strong></div>'; };
+  let h='<div class="cmpCard" style="cursor:pointer" onclick="abrirComparativo()">'+
+    '<div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em">Projeção do mês</div>';
+  if(!(p.vendaAteAgora>0)){
+    return h+'<div style="font-size:12.5px;color:var(--muted);margin-top:4px">Aparece assim que a primeira venda do mês for lançada.</div></div>';
+  }
+  h+='<div style="font-size:20px;font-weight:700;margin-top:3px">'+brl(p.vendaProjetada)+'</div>';
+  if(p.vendaMin!=null) h+='<div style="font-size:12px;color:var(--muted)">Faixa provável: '+brl(p.vendaMin)+' a '+brl(p.vendaMax)+'</div>';
+  if(!p.confiavel) h+='<div style="font-size:12px;color:var(--muted)">Estimativa inicial — só '+p.diasBase+' dia(s) de venda lançado</div>';
+  h+=linha('Vendido até o dia '+p.diasBase, brl(p.vendaAteAgora));
+  if(p.vendaMesPassadoMesmoPeriodo>0){
+    const v=variacao(p.vendaAteAgora,p.vendaMesPassadoMesmoPeriodo);
+    h+=linha('Mês passado, mesmo período', brl(p.vendaMesPassadoMesmoPeriodo)+' ('+v.txt+')');
+  }
+  if(p.confiavel) h+=linha('Saldo projetado do mês', brl(p.saldoProjetado), p.saldoProjetado<0?'var(--rose)':'');
+  if(podeFazer('relatorios')){
+    const sit=situacaoRetirada(metaLucroPct);
+    h+=linha('Meta de retirada ('+metaLucroPct+'%)', brl(sit.retiradaAlvo));
+    h+=linha(sit.restante>=0?'Ainda cabe retirar':'Passou da meta em', brl(Math.abs(sit.restante)), sit.restante<0?'var(--rose)':'');
+  }
+  if(p.diasSemLancar>0) h+='<div style="font-size:11.5px;color:var(--muted);margin-top:8px">'+(p.diasSemLancar===1?'1 dia sem venda lançada':p.diasSemLancar+' dias sem venda lançada')+' — a projeção usa só os dias lançados.</div>';
+  return h+'</div>';
+}
 function vInicio(){
   const r=resumoVendas(), a=alertas();
   const hoje=new Date();
   const inicioMes=new Date(hoje.getFullYear(),hoje.getMonth(),1).getTime();
   const fimMes=new Date(hoje.getFullYear(),hoje.getMonth()+1,1).getTime();
-  let projRitmo='';
-  try{
-    const p=projecaoMes();
-    if(p.confiavel) projRitmo='No ritmo atual, deve fechar em '+brl(p.vendaProjetada);
-  }catch(e){}
+  let cartaoProj='';
+  try{ cartaoProj=cartaoProjecaoInicio(); }catch(e){ console.error('Projeção do mês falhou:',e); }
   let al='';
   if(a.contas>0){
     const p=a.proxima;
@@ -137,6 +160,14 @@ function vInicio(){
     if(p) al+=alertaCard(IC.contas,'var(--muted)','#EEEAE9',
       'Próxima: '+p.desc, dm(p.venc)+(diasAte(p.venc)===0?' · vence hoje':diasAte(p.venc)<0?' · atrasada':' · em '+diasAte(p.venc)+' dia(s)'),
       brl(p.valor),"irPara('contas')",'Valor');
+  }
+  if(a.semVenda && a.semVenda.length){
+    const f=a.semVenda.map(function(d){ return d.slice(8,10)+'/'+d.slice(5,7); });
+    const txt=f.length===1?f[0]:f.slice(0,-1).join(', ')+' e '+f[f.length-1];
+    al=alertaCard(IC.relogio,'var(--muted)','#EEEAE9',
+      (f.length===1?'Falta lançar a venda de ':'Faltam lançar as vendas de ')+txt,
+      'Toque para abrir o caixa do primeiro dia faltante','',
+      "caixaData='"+a.semVenda[0]+"';aba='caixa';render()")+al;
   }
   if(!al) al='<div class="vazio">Tudo em dia. Nenhum alerta agora.</div>';
   // últimos lançamentos, do mais novo para o mais antigo
@@ -154,11 +185,12 @@ function vInicio(){
     : '<div class="vazio">Nenhum lançamento ainda.</div>';
   return '<div style="display:grid;gap:10px">'+
       '<section class="hero"><div class="brilho"></div><div class="lbl">Venda do mês</div><div class="val">'+brl(r.mes)+'</div>'+linhaSplitVenda(vendaPorOrigem(inicioMes,fimMes),true)+
-        (projRitmo?'<div style="font-size:11px;color:#FFD9D5;margin-top:5px;position:relative">'+projRitmo+'</div>':'')+'</section>'+
+        '</section>'+
       '<div class="duo">'+
         '<div class="mini"><div class="l">Hoje</div><div class="v">'+brl(r.dia)+'</div></div>'+
         '<div class="mini" style="cursor:pointer" onclick="abrirVendasMes()"><div class="l">Semana</div><div class="v">'+brl(r.semana)+'</div></div>'+
       '</div>'+
+      cartaoProj+
     '</div>'+
     '<button class="btnP" style="justify-self:start" onclick="abrirVenda()">+ Lançar venda</button>'+
     '<h2 class="sec">Precisa de atenção</h2>'+al+

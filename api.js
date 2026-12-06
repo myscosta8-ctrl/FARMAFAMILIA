@@ -78,6 +78,8 @@ async function api(caminho, opcoes, jaRenovou){
   }
   if(!r.ok){
     const t = await r.text();
+    if(t.indexOf('23505')>=0 || t.indexOf('contas_boleto_unico')>=0)
+      throw new Error('Esse boleto já está cadastrado (mesmo código, vencimento e valor). Nada foi duplicado.');
     throw new Error('Erro ao salvar: '+t.slice(0,140));
   }
   if(r.status===204) return null;

@@ -149,11 +149,29 @@ function contasOrd(aba){
   }
   return lista.sort(function(a,b){ return new Date(a.venc)-new Date(b.venc); });
 }
+// Dias recentes (até ontem, no máximo 7) em que nenhuma venda foi lançada.
+// Ignora dias anteriores à primeira venda registrada, para não alertar
+// sobre um período em que o app ainda não era usado.
+function diasSemVenda(){
+  const comVenda={}; let primeira='';
+  movimentos.forEach(function(m){
+    if(m.tipo!=='ENTRADA'||m.categoria!=='Venda') return;
+    const d=dataLocal(m.ts); comVenda[d]=true;
+    if(!primeira||d<primeira) primeira=d;
+  });
+  if(!primeira) return [];
+  const out=[], base=new Date();
+  for(let i=7;i>=1;i--){
+    const d=dataLocal(new Date(base.getFullYear(),base.getMonth(),base.getDate()-i).getTime());
+    if(d>=primeira && !comVenda[d]) out.push(d);
+  }
+  return out;
+}
 function alertas(){
   const baixo=produtos.filter(function(p){ return Number(p.minimo||0)>0&&estoqueDe(p)<Number(p.minimo); }).length;
   const venc=produtos.filter(function(p){ return p.validade&&diasAte(p.validade)<0&&estoqueDe(p)>0; }).length;
   const cp=contas.filter(function(c){ return c.tipo==='PAGAR'&&c.status!=='PAGO'&&diasAte(c.venc)<=7; });
-  return {baixo:baixo,venc:venc,contas:cp.length,contasTotal:cp.reduce(function(s,c){ return s+valorRestante(c); },0),proxima:contasOrd('PAGAR').filter(function(c){ return c.status!=='PAGO'; })[0]};
+  return {baixo:baixo,venc:venc,contas:cp.length,contasTotal:cp.reduce(function(s,c){ return s+valorRestante(c); },0),semVenda:diasSemVenda(),proxima:contasOrd('PAGAR').filter(function(c){ return c.status!=='PAGO'; })[0]};
 }
 // ---- Busca de lançamentos e contas ----
 let buscaTexto='', buscaDe='', buscaAte='', buscaTipo='TODOS';
@@ -474,13 +492,46 @@ function projecaoMes(){
   const R=resumoMes(ano,mes);
   const diasTotal=diasNoMes(ano,mes);
   const diasDecorridos=hoje.getDate();
-  const temVendaHoje = movimentos.some(function(m){ return m.tipo==='ENTRADA'&&m.categoria==='Venda'&&dataLocal(m.ts)===hojeISO(); });
-  // se a venda de hoje ainda não foi lançada, não conta hoje na média
-  // (senão o "dia zerado" puxa a projeção pra baixo sem motivo)
-  const diasBase=Math.max(1, temVendaHoje?diasDecorridos:diasDecorridos-1);
+  // A média é dividida pelos dias até a ÚLTIMA venda lançada no mês — não
+  // pelo dia do calendário. Antes, se faltasse lançar um ou dois dias (ou o
+  // dia de hoje, que costuma ser lançado à noite), esses dias "zerados"
+  // puxavam a projeção para o lado errado sem nenhum aviso.
+  const iniMes=new Date(ano,mes-1,1).getTime(), fimMes=new Date(ano,mes,1).getTime();
+  let ultimoDiaLancado=0;
+  movimentos.forEach(function(m){
+    if(m.tipo!=='ENTRADA'||m.categoria!=='Venda'||m.ts<iniMes||m.ts>=fimMes) return;
+    const d=Number(dataLocal(m.ts).slice(8,10));
+    if(d>ultimoDiaLancado) ultimoDiaLancado=d;
+  });
+  const diasBase=Math.max(1, ultimoDiaLancado || (diasDecorridos-1));
+  // dias que já passaram (sem contar hoje) e ainda não têm venda lançada
+  const diasSemLancar=Math.max(0, (diasDecorridos-1)-ultimoDiaLancado);
   const confiavel = diasBase>=4;   // com poucos dias, a projeção oscila demais pra confiar
 
   const vendaProjetada = (R.vendas/diasBase)*diasTotal;
+
+  // Mesmo período do mês passado (dia 1 até o último dia lançado) — dá pra
+  // conferir o número contra algo que já aconteceu.
+  const antIni=new Date(ano,mes-2,1).getTime();
+  const diasMesAnt=diasNoMes(new Date(antIni).getFullYear(), new Date(antIni).getMonth()+1);
+  const antFim=new Date(ano,mes-2,Math.min(diasBase,diasMesAnt)+1).getTime();
+  const vendaMesPassadoMesmoPeriodo=somaMov('ENTRADA',antIni,antFim,'Venda');
+
+  // Faixa: os dias que faltam podem ser parecidos com os dias mais fracos
+  // (25% piores) ou com os mais fortes (25% melhores) já lançados no mês.
+  const porDia={};
+  movimentos.forEach(function(m){
+    if(m.tipo!=='ENTRADA'||m.categoria!=='Venda'||m.ts<iniMes||m.ts>=fimMes) return;
+    const d=dataLocal(m.ts); porDia[d]=(porDia[d]||0)+m.valor;
+  });
+  const dias=Object.keys(porDia).map(function(k){ return porDia[k]; }).sort(function(a,b){ return a-b; });
+  let vendaMin=null, vendaMax=null;
+  if(dias.length>=4){
+    const q=function(p){ const i=(dias.length-1)*p, lo=Math.floor(i), hi=Math.ceil(i); return dias[lo]+(dias[hi]-dias[lo])*(i-lo); };
+    const faltam=Math.max(0,diasTotal-diasBase);
+    vendaMin=R.vendas+faltam*q(0.25);
+    vendaMax=R.vendas+faltam*q(0.75);
+  }
   const comp=comprometidoMes();   // saída já lançada + contas que ainda vão vencer no mês
   const saldoProjetado = vendaProjetada - comp.total;
 
@@ -494,8 +545,11 @@ function projecaoMes(){
   const mediaHist = hist.length? hist.reduce(function(s,x){ return s+x; },0)/hist.length : null;
 
   return {ano:ano, mes:mes, diasTotal:diasTotal, diasBase:diasBase, confiavel:confiavel,
+          ultimoDiaLancado:ultimoDiaLancado, diasSemLancar:diasSemLancar,
           vendaAteAgora:R.vendas, vendaProjetada:vendaProjetada,
-          comp:comp, saldoProjetado:saldoProjetado, mediaHist:mediaHist};
+          comp:comp, saldoProjetado:saldoProjetado, mediaHist:mediaHist,
+          vendaMin:vendaMin, vendaMax:vendaMax,
+          vendaMesPassadoMesmoPeriodo:vendaMesPassadoMesmoPeriodo};
 }
 
 function blocoProjecao(){
@@ -512,7 +566,9 @@ function blocoProjecao(){
     '<section class="cmpHero">'+
       '<div class="cmpHeroRot">Vendas — no ritmo atual, deve fechar em</div>'+
       '<div class="cmpHeroVal">'+brl(p.vendaProjetada)+'</div>'+
-      '<div class="cmpHeroSub">Já vendido: '+brl(p.vendaAteAgora)+
+      (p.vendaMin!=null?'<div class="cmpHeroSub">Faixa provável: '+brl(p.vendaMin)+' a '+brl(p.vendaMax)+'</div>':'')+
+      '<div class="cmpHeroSub">Já vendido (até o dia '+p.diasBase+'): '+brl(p.vendaAteAgora)+
+        (p.vendaMesPassadoMesmoPeriodo>0?' · mês passado no mesmo período: '+brl(p.vendaMesPassadoMesmoPeriodo)+' ('+variacao(p.vendaAteAgora,p.vendaMesPassadoMesmoPeriodo).txt+')':'')+
         (vComp?' <span class="cmpBadge" style="background:'+(vComp.pct>=0?'#1E7A55':'#8E1A15')+'">'+vComp.txt+' vs média</span>':'')+
       '</div>'+
     '</section>'+

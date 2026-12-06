@@ -233,6 +233,8 @@ function abrirAdministracao(){
     '<div class="dica" style="margin-top:0">Percentual do saldo disponível (acumulado, já descontado o que falta pagar este mês) que pode ser retirado com segurança.</div>'+
     '<input id="admMetaLucro" inputmode="numeric" placeholder="15" value="'+metaLucroPct+'"/>'+
     '<button class="primario" id="admMetaLucroBtn" onclick="salvarMetaLucroAdmin()">Salvar meta de lucro</button>'+
+    '<h2 class="sec" style="margin-top:16px">Backup do banco</h2>'+
+    '<div class="dica" style="margin-top:0" id="admBackup">Consultando…</div>'+
     '<h2 class="sec" style="margin-top:16px">Usuários</h2>'+
     (operadores.length?operadores.map(function(o){
       const ehAdmin=String(o.email).toLowerCase()===String((Sessao.ler()||{}).email||'').toLowerCase()&&souAdmin;
@@ -250,7 +252,23 @@ function abrirAdministracao(){
     '<input id="leitorEmail" inputmode="email" autocapitalize="none" placeholder="E-mail do leitor"/>'+
     '<input id="leitorNome" placeholder="Nome (opcional)" style="margin-top:8px"/>'+
     '<button class="primario" id="leitorBtn" onclick="cadastrarLeitor()">Cadastrar leitor</button>'+
-    '<div class="dica">As mudanças valem assim que a pessoa recarregar o aplicativo.</div>');
+    '<div class="dica">As mudanças valem assim que a pessoa recarregar o aplicativo.</div>',
+    function(){ mostrarUltimoBackup(); });
+}
+// Backup diário automático (03:00): o banco guarda uma cópia de todas as
+// tabelas por 30 dias. Aqui só se confere se está rodando.
+async function mostrarUltimoBackup(){
+  const el=document.getElementById('admBackup'); if(!el) return;
+  try{
+    const r=await api('rpc/ultimo_backup',{method:'POST',body:'{}'});
+    const b=r&&r[0];
+    if(!b||!b.feito_em){ el.innerHTML='<strong style="color:var(--rose)">Nenhum backup encontrado.</strong> Avise o suporte.'; return; }
+    const h=Math.round((Date.now()-new Date(b.feito_em).getTime())/3600000);
+    const quando=new Date(b.feito_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+    const atrasado=h>36;
+    el.innerHTML='Último backup: <strong'+(atrasado?' style="color:var(--rose)"':'')+'>'+quando+'</strong>'+(atrasado?' — <strong style="color:var(--rose)">atrasado, avise o suporte</strong>':'')+
+      '<br>'+b.linhas+' registros em '+b.tabelas+' tabelas · '+b.copias_guardadas+' cópia(s) guardada(s) (últimos 30 dias). Roda sozinho todo dia às 03:00.';
+  }catch(e){ el.textContent='Não foi possível consultar o backup agora.'; }
 }
 async function alternarVisao(email){
   email=decodeURIComponent(email);
@@ -541,7 +559,7 @@ function abrirMenu(){
       item(IC.rel,'Evolução da farmácia','Últimos 6 meses',"abrirEvolucao()")+
       '<div class="drSecao">Conta</div>'+
       item(IC.sair,'Sair do aplicativo','',"sair()")+
-      '<div class="drRodape">Farma Família · build 2026-12-03-1</div></div>';
+      '<div class="drRodape">Farma Família · build 2026-12-06-3</div></div>';
     document.body.appendChild(ov);
     requestAnimationFrame(function(){ const d=document.getElementById('drawer'); if(d) d.classList.add('drAberto'); });
     return;
@@ -572,7 +590,7 @@ function abrirMenu(){
     item(IC.contas,'Lançamentos repetidos','Procura duplicidades',"conferirDuplicados()")+
     item(IC.baixar,'Exportar CSV','Planilha do período',"irPara('rel')")+
 
-    '<div class="drRodape">Farma Família · controle comercial · build 2026-12-03-1</div>'+
+    '<div class="drRodape">Farma Família · controle comercial · build 2026-12-06-3</div>'+
   '</div>';
   document.body.appendChild(ov);
   requestAnimationFrame(function(){ const d=document.getElementById('drawer'); if(d) d.classList.add('drAberto'); });
@@ -1106,13 +1124,13 @@ function confirmarRepetido(r){
         '</div>'+
         (c.status==='PAGO'?'<div style="font-size:12px;color:var(--emerald);margin-top:5px;font-weight:600">já paga</div>':'')+
       '</div>'+
-      '<button class="primario" style="margin-top:18px" id="repSalvar">Salvar assim mesmo</button>'+
+      (r.forte&&String(c.linha||'').replace(/\D/g,'').length>=44?'':'<button class="primario" style="margin-top:18px" id="repSalvar">Salvar assim mesmo</button>')+
       '<button class="btnS" style="width:100%;margin-top:8px" id="repCancelar">Cancelar</button>'+
     '</div>';
     document.body.appendChild(ov);
     function fechar(v){ ov.remove(); resolve(v); }
     ov.onclick=function(e){ if(e.target===ov) fechar(false); };
-    ov.querySelector('#repSalvar').onclick=function(){ fechar(true); };
+    var bs=ov.querySelector('#repSalvar'); if(bs) bs.onclick=function(){ fechar(true); };
     ov.querySelector('#repCancelar').onclick=function(){ fechar(false); };
   });
 }
