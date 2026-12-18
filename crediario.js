@@ -9,6 +9,16 @@ let credBusca='', credFiltro='todos', credErro=false;
 // Rascunho da compra em andamento (mantido ao cadastrar um produto no meio)
 let compraCli=null, compraItens=[], compraData='', compraObs='';
 
+async function credCarregarCatalogo(){
+  const todos=[]; const passo=1000;
+  for(let i=0;i<20;i++){
+    const r=await api('catalogo_produtos?select=*&ativo=eq.true&order=nome.asc,id.asc&limit='+passo+'&offset='+(i*passo));
+    if(!r||!r.length) break;
+    todos.push.apply(todos,r);
+    if(r.length<passo) break;
+  }
+  return todos;
+}
 async function carregarCrediario(){
   if(typeof somenteScanner!=='undefined' && somenteScanner) return;
   try{
@@ -16,7 +26,7 @@ async function carregarCrediario(){
       api('clientes_crediario?select=*&ativo=eq.true&order=nome.asc&limit=5000'),
       api('vendas_crediario?select=*&order=data.desc,criado_em.desc&limit=5000'),
       api('pagamentos_crediario?select=*&order=data.desc,criado_em.desc&limit=5000'),
-      api('catalogo_produtos?select=*&ativo=eq.true&order=nome.asc&limit=5000')
+      credCarregarCatalogo()
     ]);
     clientesCred=r[0]||[]; vendasCred=r[1]||[]; pagCred=r[2]||[]; catalogoCred=r[3]||[];
     credErro=false;
@@ -536,7 +546,8 @@ function abrirCatalogoCred(){
     '<div class="dica" style="margin-top:0">Produtos usados no crediário. O nome e o código de barras servem para a baixa no PDV.</div>'+
     '<input id="catBusca" placeholder="Buscar por nome ou código" oninput="catBusca=this.value;catDesenhar()"/>'+
     '<div id="catLista"></div>'+
-    '<button class="primario" onclick="abrirProdutoCred({},\'catalogo\')">+ Novo produto</button>',
+    '<button class="primario" onclick="abrirProdutoCred({},\'catalogo\')">+ Novo produto</button>'+
+    linhaAcao('Importar lista de produtos','Arquivo de conferência de estoque (XML)',"abrirImportarCatalogo()"),
     function(){ catDesenhar(); });
 }
 function catDesenhar(){
@@ -604,4 +615,99 @@ async function desativarProdutoCred(id){
     catalogoCred=catalogoCred.filter(function(x){ return x.id!==id; });
     abrirCatalogoCred();
   }catch(e){ alert(credErroAmigavel(e)); }
+}
+
+
+// ---------- Importação do catálogo a partir do relatório de estoque (XML) ----------
+let impLista=[], impResumo=null;
+function abrirImportarCatalogo(){
+  if(!podeFazer('crediario')){ bloqueado('crediario'); return; }
+  fecharFolha(); impLista=[]; impResumo=null;
+  abrirFolha('Importar lista de produtos',
+    '<div class="dica" style="margin-top:0">Escolha o arquivo XML da conferência de estoque. O arquivo é lido neste aparelho. Produtos que já têm o mesmo código de barras são ignorados, e produtos sem código de barras não são importados.</div>'+
+    '<input id="impArq" type="file" accept=".xml,.jrpxml,text/xml,application/xml" style="margin-top:10px"/>'+
+    '<div id="impSaida"></div>'+
+    '<button class="btnS" style="margin-top:12px;width:100%" onclick="abrirCatalogoCred()">Voltar</button>',
+    function(){ document.getElementById('impArq').onchange=lerArquivoImportacao; });
+}
+function impNomeLimpo(n){
+  return String(n||'').replace(/\s+/g,' ').trim()
+    .replace(/\s+\S+\s+%[A-Za-z]+:[\d.,]*$/,'').replace(/\s*%[A-Za-z]+:[\d.,]*$/,'')
+    .replace(/^-\s+/,'').trim();
+}
+function impPreco(t){
+  const n=parseFloat(String(t||'').replace(/\./g,'').replace(',','.'));
+  return isNaN(n)||n<0||n>=1e6?null:Math.round(n*100)/100;
+}
+function impExtrair(xml){
+  const doc=new DOMParser().parseFromString(xml,'application/xml');
+  if(doc.getElementsByTagName('parsererror').length) throw new Error('Arquivo XML inválido.');
+  const textos=doc.getElementsByTagName('text'); const paginas=new Map();
+  for(let i=0;i<textos.length;i++){
+    const t=textos[i]; const re=t.getElementsByTagName('reportElement')[0]; const c=t.getElementsByTagName('textContent')[0];
+    if(!re||!c) continue;
+    const pg=t.parentNode; if(!paginas.has(pg)) paginas.set(pg,new Map());
+    const y=parseInt(re.getAttribute('y'),10), x=parseInt(re.getAttribute('x'),10);
+    const m=paginas.get(pg); if(!m.has(y)) m.set(y,{}); m.get(y)[x]=(c.textContent||'').trim();
+  }
+  let cols=null; const itens=[];
+  paginas.forEach(function(linhas){
+    Array.from(linhas.keys()).sort(function(a,b){return a-b;}).forEach(function(y){
+      const l=linhas.get(y);
+      if(!cols){
+        const k={}; Object.keys(l).forEach(function(x){
+          const v=credNorm(l[x]); if(v==='barras')k.barras=+x; else if(v==='produto')k.nome=+x; else if(v==='preco')k.preco=+x;
+        });
+        if(k.barras!=null&&k.nome!=null) cols=k; return;
+      }
+      const xs=Object.keys(l).map(Number).sort(function(a,b){return a-b;});
+      if(!xs.length||!/^\d+$/.test(l[xs[0]]||'')) return;
+      if(l[cols.nome]==null) return;
+      itens.push({nome:impNomeLimpo(l[cols.nome]),barras:String(l[cols.barras]||'').replace(/\D/g,''),preco:cols.preco!=null?impPreco(l[cols.preco]):null});
+    });
+  });
+  if(!cols) throw new Error('Não encontrei as colunas "Barras" e "Produto" neste arquivo.');
+  return itens;
+}
+async function lerArquivoImportacao(ev){
+  const f=ev.target.files[0]; const el=document.getElementById('impSaida'); if(!f) return;
+  el.innerHTML='<div class="dica">Lendo arquivo…</div>';
+  try{
+    const itens=impExtrair(await f.text());
+    const ja={}; catalogoCred.forEach(function(p){ if(p.codigo_barras) ja[p.codigo_barras]=1; });
+    const vistos={}; let semCod=0, existentes=0, repetidos=0, invalidos=0; impLista=[];
+    itens.forEach(function(i){
+      let b=i.barras; if(b.length===14&&b.charAt(0)==='0') b=b.slice(1);
+      if(!b){ semCod++; return; }
+      if(b.length<8||b.length>14||i.nome.length<2){ invalidos++; return; }
+      if(ja[b]){ existentes++; return; }
+      if(vistos[b]){ repetidos++; return; }
+      vistos[b]=1; impLista.push({nome:i.nome,codigo_barras:b,preco:i.preco});
+    });
+    impResumo={total:itens.length,semCod:semCod,existentes:existentes,repetidos:repetidos,invalidos:invalidos};
+    el.innerHTML='<div class="item" style="margin-top:12px;display:block">'+
+      '<div style="font-weight:600">'+impLista.length+' produtos novos para importar</div>'+
+      '<div class="dica">Lidos no arquivo: '+itens.length+'<br>Já cadastrados (ignorados): '+existentes+'<br>Sem código de barras (ignorados): '+semCod+
+      (repetidos?'<br>Repetidos no arquivo: '+repetidos:'')+(invalidos?'<br>Código inválido: '+invalidos:'')+'</div></div>'+
+      (impLista.length?'<button class="primario" id="impBtn" onclick="confirmarImportacao()">Importar '+impLista.length+' produtos</button>':'');
+  }catch(e){ el.innerHTML='<div class="aviso">'+escapeHtml(e.message||String(e))+'</div>'; }
+}
+async function confirmarImportacao(){
+  const b=document.getElementById('impBtn'); b.disabled=true;
+  const lote=200; let feitos=0;
+  try{
+    for(let i=0;i<impLista.length;i+=lote){
+      const parte=impLista.slice(i,i+lote).map(function(p){ return {nome:p.nome,codigo_barras:p.codigo_barras,preco:p.preco,criado_por:credEmail()}; });
+      b.textContent='Importando… '+feitos+' de '+impLista.length;
+      await api('catalogo_produtos',{method:'POST',body:JSON.stringify(parte)});
+      feitos+=parte.length;
+    }
+    registrar('CRIOU','Catálogo crediário','Importação de '+feitos+' produtos',null);
+    catalogoCred=await credCarregarCatalogo();
+    alert(feitos+' produtos importados.'); abrirCatalogoCred();
+  }catch(e){
+    catalogoCred=await credCarregarCatalogo().catch(function(){return catalogoCred;});
+    b.disabled=false; b.textContent='Tentar novamente';
+    alert('Importados '+feitos+' produtos antes do erro. '+credErroAmigavel(e)+'\nAbra a importação de novo para continuar de onde parou.');
+  }
 }

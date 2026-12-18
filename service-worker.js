@@ -7,7 +7,7 @@
 //  O cache serve só para o app continuar abrindo sem internet.
 // ============================================================
 
-const CACHE = "farmafamilia-v45";
+const CACHE = "farmafamilia-v47";
 const ARQUIVOS = [
   "./",
   "./index.html",

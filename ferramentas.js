@@ -570,7 +570,7 @@ function abrirMenu(){
       item(IC.rel,'Evolução da farmácia','Últimos 6 meses',"abrirEvolucao()")+
       '<div class="drSecao">Conta</div>'+
       item(IC.sair,'Sair do aplicativo','',"sair()")+
-      '<div class="drRodape">Farma Família · build 2026-12-18-1</div></div>';
+      '<div class="drRodape">Farma Família · build 2026-12-18-3</div></div>';
     document.body.appendChild(ov);
     requestAnimationFrame(function(){ const d=document.getElementById('drawer'); if(d) d.classList.add('drAberto'); });
     return;
@@ -598,7 +598,7 @@ function abrirMenu(){
     item(IC.lupa,'Auditoria de consistência','Verifica a sincronização dos dados',"abrirAuditoria()")+
     item(IC.contas,'Conferência de duplicidades','Procura lançamentos repetidos',"conferirDuplicados()")+
 
-    '<div class="drRodape">Farma Família · controle comercial · build 2026-12-06-4</div>'+
+    '<div class="drRodape">Farma Família · controle comercial · build 2026-12-18-3</div>'+
   '</div>';
   document.body.appendChild(ov);
   requestAnimationFrame(function(){ const d=document.getElementById('drawer'); if(d) d.classList.add('drAberto'); });

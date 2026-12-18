@@ -118,9 +118,7 @@ function listaSugestoes(id){
 function somaMov(tipo,desde,ate,categoria){ return movimentos.filter(function(m){ return m.tipo===tipo&&m.ts>=desde&&m.ts<ate&&(!categoria||m.categoria===categoria); }).reduce(function(s,m){ return s+m.valor; },0); }
 function resumoVendas(){ const d0=inicioDia(),am=d0+86400000,s0=am-7*86400000,m0=new Date(new Date().getFullYear(),new Date().getMonth(),1).getTime(); return {dia:somaMov('ENTRADA',d0,am,'Venda'),semana:somaMov('ENTRADA',s0,am,'Venda'),mes:somaMov('ENTRADA',m0,am,'Venda')}; }
 function saldoDia(){ const d0=inicioDia(),am=d0+86400000; return {ent:somaMov('ENTRADA',d0,am),sai:somaMov('SAIDA',d0,am)}; }
-function estoqueDe(p){ return Number(p.estoque||0); }
 function diasAte(d){ return Math.round((new Date(comHora(d))-new Date())/86400000); }
-function statusValidade(v){ if(!v)return null; const dias=diasAte(v); if(dias<0)return {t:'Vencido',c:'var(--rose)',bg:'#FDECEC'}; if(dias<=30)return {t:'Vence em '+dias+'d',c:'var(--amber)',bg:'#FEF3D9'}; return {t:'Val. '+dm(v),c:'var(--muted)',bg:'#EEF2F0'}; }
 // Quanto ainda falta pagar/receber de uma conta — igual ao valor total
 // enquanto nada foi pago; some quando um pagamento parcial já entrou.
 function valorRestante(c){ return Math.max(0, Number(c.valor||0)-Number(c.valorPago||0)); }
@@ -168,10 +166,8 @@ function diasSemVenda(){
   return out;
 }
 function alertas(){
-  const baixo=produtos.filter(function(p){ return Number(p.minimo||0)>0&&estoqueDe(p)<Number(p.minimo); }).length;
-  const venc=produtos.filter(function(p){ return p.validade&&diasAte(p.validade)<0&&estoqueDe(p)>0; }).length;
   const cp=contas.filter(function(c){ return c.tipo==='PAGAR'&&c.status!=='PAGO'&&diasAte(c.venc)<=7; });
-  return {baixo:baixo,venc:venc,contas:cp.length,contasTotal:cp.reduce(function(s,c){ return s+valorRestante(c); },0),semVenda:diasSemVenda(),proxima:contasOrd('PAGAR').filter(function(c){ return c.status!=='PAGO'; })[0]};
+  return {contas:cp.length,contasTotal:cp.reduce(function(s,c){ return s+valorRestante(c); },0),semVenda:diasSemVenda(),proxima:contasOrd('PAGAR').filter(function(c){ return c.status!=='PAGO'; })[0]};
 }
 // ---- Busca de lançamentos e contas ----
 let buscaTexto='', buscaDe='', buscaAte='', buscaTipo='TODOS';
@@ -179,7 +175,7 @@ function abrirBusca(){
   abrirFolha('Buscar lançamentos',
     '<input id="bqTexto" placeholder="Distribuidora, descrição, categoria ou valor" value="'+escapeHtml(buscaTexto||'')+'" oninput="buscaTexto=this.value;resultadosBusca()"/>'+
     '<div class="chips" style="margin-top:10px">'+
-      [['TODOS','Tudo'],['SAIDA','Saídas'],['ENTRADA','Entradas'],['CONTAS','Contas']].map(function(t){
+      [['TODOS','Tudo'],['SAIDA','Saídas do caixa'],['ENTRADA','Entradas do caixa'],['CONTAS','Contas e boletos']].map(function(t){
         return '<button class="chip '+(buscaTipo===t[0]?'on':'')+'" onclick="buscaTipo=\''+t[0]+'\';abrirBuscaMantendo()">'+t[1]+'</button>';
       }).join('')+
     '</div>'+
@@ -560,7 +556,6 @@ function blocoProjecao(){
   }
   const vComp = p.mediaHist ? variacao(p.vendaProjetada,p.mediaHist) : null;
   const positivo = p.saldoProjetado>=0;
-  const pctTeto = metaTeto ? Math.round(p.comp.total/metaTeto*100) : null;
 
   return '<h2 class="sec">Projeção do mês (com base nos '+p.diasBase+' dia(s) já lançados)</h2>'+
     '<section class="cmpHero">'+
@@ -576,10 +571,6 @@ function blocoProjecao(){
       '<div class="cmpCardTopo"><span>Saldo projetado do mês</span><strong style="color:'+(positivo?'var(--emerald)':'var(--rose)')+'">'+brl(p.saldoProjetado)+'</strong></div>'+
       '<div class="cmpMini">vendas projetadas ('+brl(p.vendaProjetada)+') menos o que já saiu e o que ainda vai vencer ('+brl(p.comp.total)+')</div>'+
     '</div>'+
-    (metaTeto ? '<div class="cmpCard" style="margin-top:8px">'+
-        '<div class="cmpCardTopo"><span>Frente ao teto de gastos</span><strong style="color:'+(pctTeto<100?'var(--emerald)':'var(--rose)')+'">'+pctTeto+'%</strong></div>'+
-        '<div class="cmpMini">'+brl(p.comp.total)+' comprometidos de '+brl(metaTeto)+'</div>'+
-      '</div>' : '')+
     '<div class="dica">Projeção simples: estica a média de venda por dia até o fim do mês. Não considera fim de semana nem sazonalidade — é só um ritmo, não uma promessa.</div>';
 }
 
@@ -847,7 +838,7 @@ function abrirMetaLucro(){
     '<div class="cmpCard" style="margin-top:8px"><div class="cmpCardTopo"><span>'+(dentro?'Ainda cabe retirar':'Passou da meta em')+'</span><strong style="color:'+cor+'">'+brl(Math.abs(sit.restante))+'</strong></div>'+
       '<div class="cmpMini">considera Retirada, Sangria, Pró-labore e Retirada de sócio já lançados este mês</div></div>'+
 
-    (souAdmin ? '<div class="dica" style="margin-top:12px">Para mudar a meta de '+metaLucroPct+'%, vá em Menu → Administração.</div>' : '')
+    (souAdmin ? '<div class="dica" style="margin-top:12px">Para mudar a meta de '+metaLucroPct+'%, vá em Menu → Usuários e permissões.</div>' : '')
   );
 }
 
@@ -961,7 +952,6 @@ function abrirEvolucao(){
 
     cartaoSaldoAcumulado(atual)+
 
-    blocoProjecao()+
     '<h2 class="sec">Últimos 6 meses</h2>'+
     '<div class="evGrafico">'+barras+'</div>'+
     '<div class="evLegenda"><span><i class="evPonto evBv"></i>Vendas</span><span><i class="evPonto evBs"></i>Saídas</span></div>'+

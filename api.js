@@ -39,14 +39,30 @@ async function entrar(email, senha){
   return d;
 }
 
-async function renovarSessao(){
+// Renovação única: se várias chamadas expirarem juntas (o app carrega várias
+// tabelas ao mesmo tempo), todas esperam a MESMA renovação. Antes, cada uma
+// tentava usar o mesmo código de renovação, o servidor aceitava só a primeira
+// e as outras derrubavam a sessão.
+let renovandoSessao=null;
+function renovarSessao(){
+  if(!renovandoSessao){
+    renovandoSessao=renovarSessaoReal().then(function(v){ renovandoSessao=null; return v; },
+                                             function(e){ renovandoSessao=null; throw e; });
+  }
+  return renovandoSessao;
+}
+async function renovarSessaoReal(){
   const s = Sessao.ler(); if(!s || !s.refresh) return false;
   const r = await fetchComLimite(SUPABASE_URL+'/auth/v1/token?grant_type=refresh_token',{
     method:'POST',
     headers:{'apikey':SUPABASE_KEY,'Content-Type':'application/json'},
     body:JSON.stringify({refresh_token:s.refresh})
   });
-  if(!r.ok) return false;
+  if(!r.ok){
+    // Outra aba ou outra chamada pode ter renovado antes: se o código salvo mudou, a sessão está válida.
+    const atual = Sessao.ler();
+    return !!(atual && atual.refresh && atual.refresh!==s.refresh);
+  }
   const d = await r.json();
   Sessao.gravar({token:d.access_token, refresh:d.refresh_token, email:(d.user&&d.user.email)||s.email});
   return true;
