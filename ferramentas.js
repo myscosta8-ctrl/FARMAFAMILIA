@@ -27,10 +27,11 @@ function podeFazer(acao){
   if(acao==='pagar')    return permissoes.pode_pagar!==false;
   if(acao==='criar')    return permissoes.pode_criar!==false;
   if(acao==='relatorios') return permissoes.pode_ver_relatorios!==false;
+  if(acao==='crediario') return permissoes.pode_crediario!==false;
   return true;
 }
 function bloqueado(acao){
-  const nomes={excluir:'excluir registros',editar:'editar lançamentos',pagar:'dar baixa em contas',criar:'criar lançamentos',relatorios:'ver relatórios'};
+  const nomes={excluir:'excluir registros',editar:'editar lançamentos',pagar:'dar baixa em contas',criar:'criar lançamentos',relatorios:'ver relatórios',crediario:'usar o crediário de clientes'};
   alert('Você não tem permissão para '+(nomes[acao]||acao)+'.\n\nFale com o administrador do aplicativo.');
 }
 
@@ -206,7 +207,7 @@ function abrirAdministracao(){
       '<div style="font-size:11.5px;color:var(--muted)">'+sub+'</div></div>'+
       '<button class="chave'+(on?' chaveOn':'')+'" onclick="alternarPermissao(\''+campo+'\')"><span></span></button></div>';
   };
-  abrirFolha('Administração',
+  abrirFolha('Usuários e permissões',
     '<div class="admCartao"><div class="admRot">Administrador geral</div>'+
       '<div class="admNome">'+escapeHtml(nomeAdmin||'—')+'</div>'+
       '<div class="admMail">'+((Sessao.ler()||{}).email||'')+'</div></div>'+
@@ -215,7 +216,8 @@ function abrirAdministracao(){
     linha('pode_editar','Editar lançamentos','Corrigir dentro do prazo de 72h')+
     linha('pode_excluir','Excluir registros','Apagar lançamentos e contas')+
     linha('pode_pagar','Dar baixa em contas','Marcar boletos como pagos')+
-    linha('pode_ver_relatorios','Ver relatórios','Aba de relatórios e comparativos')+
+    linha('pode_ver_relatorios','Ver relatórios','Aba Análise: resultado, metas e comparativos')+
+    linha('pode_crediario','Crediário de clientes','Cadastrar clientes, compras e recebimentos')+
     '<h2 class="sec" style="margin-top:16px">Teto de gastos do mês</h2>'+
     (function(){
       const hoje=new Date();
@@ -233,8 +235,6 @@ function abrirAdministracao(){
     '<div class="dica" style="margin-top:0">Percentual do saldo disponível (acumulado, já descontado o que falta pagar este mês) que pode ser retirado com segurança.</div>'+
     '<input id="admMetaLucro" inputmode="numeric" placeholder="15" value="'+metaLucroPct+'"/>'+
     '<button class="primario" id="admMetaLucroBtn" onclick="salvarMetaLucroAdmin()">Salvar meta de lucro</button>'+
-    '<h2 class="sec" style="margin-top:16px">Backup do banco</h2>'+
-    '<div class="dica" style="margin-top:0" id="admBackup">Consultando…</div>'+
     '<h2 class="sec" style="margin-top:16px">Usuários</h2>'+
     (operadores.length?operadores.map(function(o){
       const ehAdmin=String(o.email).toLowerCase()===String((Sessao.ler()||{}).email||'').toLowerCase()&&souAdmin;
@@ -252,7 +252,18 @@ function abrirAdministracao(){
     '<input id="leitorEmail" inputmode="email" autocapitalize="none" placeholder="E-mail do leitor"/>'+
     '<input id="leitorNome" placeholder="Nome (opcional)" style="margin-top:8px"/>'+
     '<button class="primario" id="leitorBtn" onclick="cadastrarLeitor()">Cadastrar leitor</button>'+
-    '<div class="dica">As mudanças valem assim que a pessoa recarregar o aplicativo.</div>',
+    '<div class="dica">As mudanças valem assim que a pessoa recarregar o aplicativo.</div>');
+}
+// Backup num lugar só: o automático (banco, todo dia às 03:00) e a cópia em arquivo.
+function abrirBackup(){
+  if(!souAdmin){ alert('Área exclusiva do administrador.'); return; }
+  abrirFolha('Backup e restauração',
+    '<h2 class="sec" style="margin-top:0">Backup automático</h2>'+
+    '<div class="dica" style="margin-top:0" id="admBackup">Consultando…</div>'+
+    '<h2 class="sec">Cópia em arquivo</h2>'+
+    '<div class="dica" style="margin-top:0">'+ultimoBackupTexto()+'</div>'+
+    '<button class="primario" onclick="fecharFolha();baixarBackup()">Salvar cópia em arquivo</button>'+
+    '<button class="btnS" style="width:100%;margin-top:8px" onclick="fecharFolha();abrirRestaurar()">Restaurar de um arquivo</button>',
     function(){ mostrarUltimoBackup(); });
 }
 // Backup diário automático (03:00): o banco guarda uma cópia de todas as
@@ -559,7 +570,7 @@ function abrirMenu(){
       item(IC.rel,'Evolução da farmácia','Últimos 6 meses',"abrirEvolucao()")+
       '<div class="drSecao">Conta</div>'+
       item(IC.sair,'Sair do aplicativo','',"sair()")+
-      '<div class="drRodape">Farma Família · build 2026-12-06-3</div></div>';
+      '<div class="drRodape">Farma Família · build 2026-12-18-1</div></div>';
     document.body.appendChild(ov);
     requestAnimationFrame(function(){ const d=document.getElementById('drawer'); if(d) d.classList.add('drAberto'); });
     return;
@@ -569,28 +580,25 @@ function abrirMenu(){
       '<div><div class="drNome">Farma Família</div><div class="drEmail">'+escapeHtml((s&&s.email)||'')+'</div>'+
       (souAdmin?'<span class="selo">Administrador</span>':'<span class="selo seloOp">Operador</span>')+'</div></div>'+
 
-    '<div class="drSecao">Categorias</div>'+
-    item(IC.rel,'Reclassificar categorias','Corrigir a categoria em massa',"abrirReclassificar()")+
-    item(IC.contas,'Gerenciar categorias','Criar, renomear, excluir',"abrirGerenciarCategorias()")+
-
-    '<div class="drSecao">Contas</div>'+
-    item(IC.relogio,'Contas de todo mês','Aluguel, luz, salário…',"abrirRecorrentes()")+
+    '<div class="drSecao">Dia a dia</div>'+
+    item(IC.relogio,'Despesas recorrentes','Aluguel, energia, salários…',"abrirRecorrentes()")+
     item(IC.alerta,'Avisos de vencimento',(avisosLigados()?'Ligados':'Desligados'),"pedirPermissaoAviso()")+
 
-    (souAdmin?'<div class="drSecao">Administração</div>'+
-      item(IC.sair,'Usuários e permissões','Quem pode o quê',"abrirAdministracao()"):'')+
+    '<div class="drSecao">Cadastros</div>'+
+    item(IC.contas,'Gerenciar categorias','Criar, renomear, excluir',"abrirGerenciarCategorias()")+
+    item(IC.clientes,'Catálogo de produtos','Nome e código de barras do crediário',"abrirCatalogoCred()")+
+    item(IC.rel,'Reclassificação em massa','Corrigir a categoria de vários lançamentos',"abrirReclassificar()")+
 
-    (souAdmin?'<div class="drSecao">Backup e segurança</div>'+
-      item(IC.baixar,'Salvar backup',ultimoBackupTexto(),"baixarBackup()")+
-      item(IC.rel,'Restaurar backup','Recuperar de um arquivo',"abrirRestaurar()"):'')+
+    (souAdmin?'<div class="drSecao">Segurança</div>'+
+      item(IC.sair,'Usuários e permissões','Quem pode o quê · teto de gastos · meta de retirada',"abrirAdministracao()")+
+      item(IC.baixar,'Backup e restauração','Automático diário e cópia em arquivo',"abrirBackup()"):'')+
 
     '<div class="drSecao">Conferência</div>'+
     item(IC.relogio,'Histórico de movimentações','Quem lançou, editou ou excluiu',"abrirHistorico()")+
-    item(IC.lupa,'Auditoria dos dados','Verifica a sincronização',"abrirAuditoria()")+
-    item(IC.contas,'Lançamentos repetidos','Procura duplicidades',"conferirDuplicados()")+
-    item(IC.baixar,'Exportar CSV','Planilha do período',"irPara('rel')")+
+    item(IC.lupa,'Auditoria de consistência','Verifica a sincronização dos dados',"abrirAuditoria()")+
+    item(IC.contas,'Conferência de duplicidades','Procura lançamentos repetidos',"conferirDuplicados()")+
 
-    '<div class="drRodape">Farma Família · controle comercial · build 2026-12-06-3</div>'+
+    '<div class="drRodape">Farma Família · controle comercial · build 2026-12-06-4</div>'+
   '</div>';
   document.body.appendChild(ov);
   requestAnimationFrame(function(){ const d=document.getElementById('drawer'); if(d) d.classList.add('drAberto'); });
@@ -1270,6 +1278,7 @@ async function lerBoletoDaFoto(arquivo){
 }
 
 const IC={
+  clientes:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14c2.7 0 4.5 1.7 4.5 4.5"/></svg>',
   girar:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>',
   inicio:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>',
   caixa:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>',

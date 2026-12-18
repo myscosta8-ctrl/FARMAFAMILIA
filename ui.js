@@ -37,11 +37,13 @@ function sair(){ if(!confirm('Sair do aplicativo?'))return; Sessao.limpar(); try
 let aba=(function(){
   try{
     const salva=localStorage.getItem('farmafamilia_ultimaAba');
-    const validas=['inicio','caixa','gestao','contas','rel'];
+    // 'gestao' e 'rel' foram unidas em 'analise'
+    if(salva==='gestao'||salva==='rel') return 'analise';
+    const validas=['inicio','caixa','contas','crediario','analise'];
     return validas.indexOf(salva)>=0 ? salva : 'inicio';
   }catch(e){ return 'inicio'; }
 })();
-const abas=[{id:'inicio',n:'Início',i:IC.inicio},{id:'caixa',n:'Caixa',i:IC.caixa},{id:'gestao',n:'Gestão',i:IC.estoque},{id:'contas',n:'Contas',i:IC.contas},{id:'rel',n:'Relatórios',i:IC.rel}];
+const abas=[{id:'inicio',n:'Início',i:IC.inicio},{id:'caixa',n:'Caixa',i:IC.caixa},{id:'contas',n:'Contas',i:IC.contas},{id:'crediario',n:'Crediário',i:IC.clientes},{id:'analise',n:'Análise',i:IC.rel}];
 
 function montarApp(){
   const s=Sessao.ler();
@@ -77,16 +79,16 @@ function irPara(id){
 function render(){
   const h=document.getElementById('hoje'); if(!h) return;
   h.textContent=new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long'});
-  const abasVis = visaoSimples ? abas.filter(function(a){ return a.id==='inicio'; }) : abas;
+  const abasVis = visaoSimples ? abas.filter(function(a){ return a.id==='inicio'; }) : abas.filter(function(a){ return a.id!=='crediario' || podeFazer('crediario'); });
   document.getElementById('nav').innerHTML=abasVis.map(function(a){ return '<button class="'+(aba===a.id?'on':'')+'" onclick="irPara(\''+a.id+'\')"><span class="ponto"></span>'+a.i+'<span class="txt">'+a.n+'</span></button>'; }).join('');
   const m=document.getElementById('main');
   const av = offline?'<div class="aviso">Sem conexão — mostrando os últimos dados carregados. Para lançar, é preciso internet.</div>':'';
   if(visaoSimples){ m.innerHTML=av+vSimples(); document.getElementById('fab').style.display='none'; return; }
   if(aba==='inicio')m.innerHTML=av+vInicio();
   else if(aba==='caixa')m.innerHTML=av+vCaixa();
-  else if(aba==='gestao')m.innerHTML=av+vGestao();
   else if(aba==='contas')m.innerHTML=av+vContas();
-  else m.innerHTML=av+vRel();
+  else if(aba==='crediario')m.innerHTML=av+vCrediario();
+  else m.innerHTML=av+vAnalise();
   document.getElementById('fab').style.display=(aba==='caixa'||aba==='contas')?'grid':'none';
 }
 function acaoFab(){ if(!podeFazer('criar')){ bloqueado('criar'); return; } if(aba==='caixa')abrirMov(); else if(aba==='contas')abrirConta(); }
@@ -122,8 +124,8 @@ function linhaSplitVenda(sp,escuro){
 function cartaoProjecaoInicio(){
   const p=projecaoMes();
   const linha=function(rot,val,cor){ return '<div style="display:flex;justify-content:space-between;gap:10px;margin-top:6px;font-size:13px"><span style="color:var(--muted)">'+rot+'</span><strong'+(cor?' style="color:'+cor+'"':'')+'>'+val+'</strong></div>'; };
-  let h='<div class="cmpCard" style="cursor:pointer" onclick="abrirComparativo()">'+
-    '<div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em">Projeção do mês</div>';
+  let h='<div class="cmpCard" style="cursor:pointer" onclick="irPara(\'analise\')">'+
+    '<div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em">Projeção do mês · ver detalhes na Análise ›</div>';
   if(!(p.vendaAteAgora>0)){
     return h+'<div style="font-size:12.5px;color:var(--muted);margin-top:4px">Aparece assim que a primeira venda do mês for lançada.</div></div>';
   }
@@ -169,6 +171,12 @@ function vInicio(){
       'Toque para abrir o caixa do primeiro dia faltante','',
       "caixaData='"+a.semVenda[0]+"';aba='caixa';render()")+al;
   }
+  if(podeFazer('crediario')){
+    const nb=credPendentesBaixa().length;
+    if(nb) al=alertaCard(IC.clientes,'var(--muted)','#EEEAE9',
+      nb+(nb===1?' compra no crediário aguarda':' compras no crediário aguardam')+' baixa no PDV',
+      'Toque para ver os produtos e códigos de barras','',"credFiltro='baixa';irPara('crediario')")+al;
+  }
   if(!al) al='<div class="vazio">Tudo em dia. Nenhum alerta agora.</div>';
   // últimos lançamentos, do mais novo para o mais antigo
   const recentes=[...movimentos].sort(function(a,b){ return (b.criadoEm||b.ts)-(a.criadoEm||a.ts); }).slice(0,6);
@@ -183,7 +191,9 @@ function vInicio(){
           (ed?'<div style="font-size:10.5px;color:var(--muted);margin-top:2px">toque para corrigir</div>':'')+'</div></div>';
       }).join('')
     : '<div class="vazio">Nenhum lançamento ainda.</div>';
-  return '<div style="display:grid;gap:10px">'+
+  return '<h2 class="sec" style="margin-top:0">Precisa de atenção</h2>'+al+
+    '<h2 class="sec">Vendas</h2>'+
+    '<div style="display:grid;gap:10px">'+
       '<section class="hero"><div class="brilho"></div><div class="lbl">Venda do mês</div><div class="val">'+brl(r.mes)+'</div>'+linhaSplitVenda(vendaPorOrigem(inicioMes,fimMes),true)+
         '</section>'+
       '<div class="duo">'+
@@ -192,8 +202,7 @@ function vInicio(){
       '</div>'+
       cartaoProj+
     '</div>'+
-    '<button class="btnP" style="justify-self:start" onclick="abrirVenda()">+ Lançar venda</button>'+
-    '<h2 class="sec">Precisa de atenção</h2>'+al+
+    '<button class="btnP" style="justify-self:start;margin-top:10px" onclick="abrirVenda()">+ Lançar venda</button>'+
     '<h2 class="sec">Últimos lançamentos</h2>'+listaRecentes;
 }
 function alertaCard(icon,cor,bg,titulo,sub,valor,onclick,rotuloValor){
@@ -526,7 +535,7 @@ function vCaixa(){
   const doDia=movimentos.filter(function(m){ return m.ts>=d0&&m.ts<am; }).sort(function(a,b){ return b.ts-a.ts; });
   const ehHoje = caixaData===hojeISO();
   return '<div><label class="campo" style="margin-top:0">Dia</label><input type="date" value="'+caixaData+'" onchange="caixaData=this.value;render()"/></div>'+
-    '<button class="btnS" style="width:100%" onclick="abrirVendasMes()">Ver vendas do mês, dia a dia</button>'+
+    '<div class="grupoAcoes">'+linhaAcao('Vendas do mês, dia a dia','Dinheiro e eletrônico por dia','abrirVendasMes()')+'</div>'+
     '<div class="trio">'+
       '<div class="mini"><div class="l">Entradas</div><div class="v" style="color:var(--emerald)">'+brl(ent)+'</div></div>'+
       '<div class="mini"><div class="l">Saídas</div><div class="v" style="color:var(--rose)">'+brl(sai)+'</div></div>'+
@@ -604,10 +613,6 @@ async function apagarMov(id){
 }
 
 // ============================================================
-//  ESTOQUE
-// ============================================================
-let filtroEstoque='';
-// ============================================================
 //  GESTÃO — tudo que é indicador/planejamento, num lugar só
 //  (antes estava espalhado: parte no Início, parte no menu ☰)
 // ============================================================
@@ -670,113 +675,6 @@ function blocoPanoramaGestao(){
     '</div>'+
   '</div>';
 }
-function vGestao(){
-  return '<h2 class="sec" style="margin-top:0">Panorama</h2>'+
-    blocoPanoramaGestao()+
-    '<h2 class="sec">Meta de gastos do mês</h2>'+
-    '<div class="dica" style="margin-top:0">Só despesa operacional (aluguel, salário, etc). Compra de mercadoria não entra aqui — ela é investimento, não gasto fixo.</div>'+
-    (cartaoMetaGastos()||'<div class="vazio">Nenhum teto configurado. Defina em Menu → Administração.</div>')+
-    '<h2 class="sec">Indicadores</h2>'+
-    '<button class="btnS" style="width:100%" onclick="abrirDRE()">DRE do mês</button>'+
-    '<button class="btnS" style="width:100%;margin-top:8px" onclick="abrirMetaLucro()">Meta de retirada</button>'+
-    '<button class="btnS" style="width:100%;margin-top:8px" onclick="abrirEvolucao()">Evolução da farmácia (6 meses)</button>'+
-    '<button class="btnS" style="width:100%;margin-top:8px" onclick="abrirVisaoAnual()">Visão anual</button>'+
-    '<button class="btnS" style="width:100%;margin-top:8px" onclick="abrirSaidasCategoriasMeses()">Saídas por categoria, mês a mês</button>';
-}
-
-function vEstoque(){
-  const f=(filtroEstoque||'').toLowerCase();
-  const vis=produtos.filter(function(p){ return p.desc.toLowerCase().indexOf(f)>=0; });
-  const corpo=vis.length?vis.map(function(p){
-    const sv=statusValidade(p.validade); const baixo=Number(p.minimo||0)>0&&estoqueDe(p)<Number(p.minimo);
-    return '<div class="item"><div style="flex:1"><div style="font-size:14px;font-weight:500">'+escapeHtml(p.desc)+'</div>'+
-      '<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">'+(sv?'<span class="tag" style="color:'+sv.c+';background:'+sv.bg+'">'+sv.t+'</span>':'')+(baixo?'<span class="tag" style="color:var(--rose);background:#FDECEC">Estoque baixo</span>':'')+'</div></div>'+
-      '<div style="text-align:right"><div class="val2" style="font-size:19px;color:'+(baixo?'var(--rose)':'var(--ink)')+'">'+estoqueDe(p)+'</div><div style="font-size:11px;color:var(--muted)">mín '+Number(p.minimo||0)+'</div>'+
-      '<button class="pagarBtn" style="color:var(--pine);background:#EEF2F0;margin-top:4px" onclick="abrirMovEstoque(\''+p.id+'\')">Movimentar</button></div></div>';
-  }).join(''):'<div class="vazio">Nenhum produto. Toque em + para cadastrar, ou importe uma nota.</div>';
-  return '<label class="import"><span>'+IC.baixar+' Importar entrada por XML da nota</span><input type="file" accept=".xml" onchange="importarXml(event)" style="display:none"/></label>'+
-    '<input placeholder="Buscar produto…" oninput="filtroEstoque=this.value;render()" value="'+escapeHtml(filtroEstoque||'')+'"/>'+corpo;
-}
-function abrirProduto(){
-  abrirFolha('Novo produto',
-    '<label class="campo">Descrição</label><input id="pd" placeholder="Ex: Dipirona 500mg c/10"/>'+
-    '<label class="campo">Código de barras (opcional)</label><input id="pc" inputmode="numeric"/>'+
-    '<div class="duo"><div style="flex:1"><label class="campo">Estoque atual</label><input id="pe" inputmode="numeric" placeholder="0"/></div>'+
-    '<div style="flex:1"><label class="campo">Estoque mínimo</label><input id="pm" inputmode="numeric" placeholder="0"/></div></div>'+
-    '<label class="campo">Validade (opcional)</label><input id="pv" type="date"/>'+
-    '<button class="primario" id="pBtn">Salvar produto</button>',
-    function(){ document.getElementById('pd').focus(); document.getElementById('pBtn').onclick=salvarProduto; });
-}
-async function salvarProduto(){
-  const desc=document.getElementById('pd').value.trim(); if(!desc){alert('Informe a descrição.');return;}
-  const b=document.getElementById('pBtn'); b.textContent='Salvando…'; b.disabled=true;
-  try{
-    await api('produtos',{method:'POST',body:JSON.stringify({
-      descricao:desc,
-      codigo_barras:document.getElementById('pc').value.replace(/\D/g,'')||null,
-      estoque:Number(document.getElementById('pe').value||0),
-      estoque_minimo:Number(document.getElementById('pm').value||0),
-      validade:document.getElementById('pv').value||null
-    })});
-    fecharFolha(); await recarregar();
-  }catch(e){ alert(e.message); b.textContent='Salvar produto'; b.disabled=false; }
-}
-let meTipo='ENTRA';
-function abrirMovEstoque(id){
-  const p=produtos.filter(function(x){return x.id===id})[0]; if(!p)return;
-  abrirFolha('Movimentar: '+p.desc,
-    '<div class="toggle" id="meT">'+
-      '<button style="background:var(--emerald);color:#fff" onclick="meTipo=\'ENTRA\';document.querySelectorAll(\'#meT button\').forEach(function(b,i){b.style.background=i===0?\'var(--emerald)\':\'transparent\';b.style.color=i===0?\'#fff\':\'var(--muted)\'})">Entrada</button>'+
-      '<button onclick="meTipo=\'SAI\';document.querySelectorAll(\'#meT button\').forEach(function(b,i){b.style.background=i===1?\'var(--rose)\':\'transparent\';b.style.color=i===1?\'#fff\':\'var(--muted)\'})">Saída/Perda</button>'+
-    '</div>'+
-    '<label class="campo">Quantidade</label><input id="meq" inputmode="numeric" placeholder="0"/>'+
-    '<button class="primario" id="meBtn">Confirmar</button>',
-    function(){ meTipo='ENTRA'; document.getElementById('meq').focus(); document.getElementById('meBtn').onclick=function(){ salvarMovEstoque(id); }; });
-}
-async function salvarMovEstoque(id){
-  const p=produtos.filter(function(x){return x.id===id})[0];
-  const q=Number(document.getElementById('meq').value||0); if(!q)return;
-  const novo=Math.max(0,Number(p.estoque||0)+(meTipo==='ENTRA'?q:-q));
-  const b=document.getElementById('meBtn'); b.textContent='Salvando…'; b.disabled=true;
-  try{
-    await api('produtos?id=eq.'+id,{method:'PATCH',body:JSON.stringify({estoque:novo})});
-    fecharFolha(); await recarregar();
-  }catch(e){ alert(e.message); b.textContent='Confirmar'; b.disabled=false; }
-}
-function importarXml(ev){
-  const f=ev.target.files[0]; if(!f)return;
-  const r=new FileReader();
-  r.onload=async function(){
-    try{
-      const xml=new DOMParser().parseFromString(r.result,'text/xml');
-      const dets=xml.getElementsByTagName('det');
-      if(!dets.length){ alert('Nenhum item encontrado no XML.'); return; }
-      let add=0;
-      for(let i=0;i<dets.length;i++){
-        const det=dets[i];
-        const g=function(t){ const el=det.getElementsByTagName(t)[0]; return el?el.textContent:null; };
-        const desc=g('xProd'); if(!desc)continue;
-        const qtd=Number(g('qCom')||0);
-        const ean=g('cEAN'); const cod=(ean&&ean!=='SEM GTIN')?ean:null;
-        const rastro=det.getElementsByTagName('rastro')[0];
-        const valEl=rastro?rastro.getElementsByTagName('dVal')[0]:null;
-        const val=valEl?valEl.textContent:null;
-        const ex=produtos.filter(function(x){ return (cod&&x.codigo===cod)||x.desc.toLowerCase()===desc.toLowerCase(); })[0];
-        if(ex){
-          const corpo={estoque:Number(ex.estoque||0)+qtd};
-          if(val&&!ex.validade) corpo.validade=val;
-          await api('produtos?id=eq.'+ex.id,{method:'PATCH',body:JSON.stringify(corpo)});
-        }else{
-          await api('produtos',{method:'POST',body:JSON.stringify({descricao:desc,codigo_barras:cod,estoque:qtd,estoque_minimo:0,validade:val})});
-        }
-        add++;
-      }
-      await recarregar();
-      alert(add+' itens importados da nota.');
-    }catch(e){ alert('Não consegui importar: '+e.message); }
-  };
-  r.readAsText(f);
-}
 
 // ============================================================
 //  CONTAS
@@ -803,9 +701,26 @@ function vContas(){
     ? '<div class="dica" style="text-align:center;margin-top:6px">'+escondidas+' conta(s) paga(s) há mais de 60 dias não aparecem aqui. Toque em "Ver contas por mês" para encontrá-las.</div>'
     : '';
 
-  return cabecalho +
-    '<button class="btnS" style="width:100%;margin-top:8px" onclick="abrirContasMes()">Ver contas por mês</button>'+
-    painelVencimentos(lista) + painelMeses(lista) + '<h2 class="sec">Lista</h2>' + itens + dicaHistorico;
+  // 1º: o que exige ação agora (atrasadas, hoje e próximos 7 dias).
+  // Só aparece sem filtro; com filtro ativo a lista abaixo já é o foco.
+  const semFiltro = filtroVenc==='todos' && !filtroMes;
+  let agora='';
+  if(semFiltro){
+    const urg=lista.filter(function(c){ return c.status!=='PAGO' && diasAte(c.venc)<=7; })
+      .sort(function(a,b){ return new Date(a.venc)-new Date(b.venc); });
+    if(urg.length){
+      const total=urg.reduce(function(s,c){ return s+valorRestante(c); },0);
+      agora='<h2 class="sec">Vence agora <span style="text-transform:none;letter-spacing:0;font-weight:500">· '+urg.length+' conta'+(urg.length===1?'':'s')+' · '+brl(total)+'</span></h2>'+
+        urg.slice(0,5).map(function(c){ return linhaContaItem(c); }).join('')+
+        (urg.length>5?'<div class="dica" style="text-align:center">+ '+(urg.length-5)+' na lista abaixo</div>':'');
+    }
+  }
+  // Filtros e navegação por mês ficam recolhidos, abertos só quando em uso.
+  const filtros='<details class="recolhe"'+(semFiltro?'':' open')+'><summary>Filtrar por vencimento ou mês</summary>'+
+    painelVencimentos(lista)+painelMeses(lista)+
+    '<div class="grupoAcoes" style="margin-top:8px">'+linhaAcao('Contas por mês','Pagas e pendentes de qualquer mês','abrirContasMes()')+'</div>'+
+  '</details>';
+  return cabecalho + agora + filtros + '<h2 class="sec">'+(semFiltro?'Todas as contas':'Lista filtrada')+'</h2>' + itens + dicaHistorico;
 }
 // Linha de uma conta (boleto/despesa/a receber) — usada na lista principal
 // e na tela "Contas por mês". contaAbaCtx só muda o texto de "Pago em".
@@ -1528,28 +1443,68 @@ function verCategoria(catEnc,tipo){
         '<div class="val2">'+brl(m.valor)+'</div></div>';
     }).join(''));
 }
-function vRel(){
+// Linha de ação padrão para "ver mais": um único estilo em todo o app.
+function linhaAcao(titulo,sub,acao){
+  return '<button class="linhaAcao" onclick="'+acao+'"><div style="flex:1;text-align:left"><div class="laT">'+titulo+'</div>'+(sub?'<div class="laS">'+sub+'</div>':'')+'</div><span class="laSeta">›</span></button>';
+}
+// ============================================================
+//  ANÁLISE — resultado, metas, comparativos e detalhamento (antes: Gestão + Relatórios)
+// ============================================================
+function vAnalise(){
   const per=[['diario','Diário'],['semanal','Semanal'],['mensal','Mensal'],['custom','Período']];
   const iv=intervalo();
-  let corpo='';
-  if(!iv) corpo='<div class="vazio">Selecione as datas do período.</div>';
+  let saldo='', detalhe='';
+  if(!iv) saldo='<div class="vazio">Selecione as datas do período.</div>';
   else{
-    const ent=somaMov('ENTRADA',iv[0],iv[1]),sai=somaMov('SAIDA',iv[0],iv[1]);
-    corpo='<section class="item" style="display:block">'+
-      '<div style="font-size:12px;color:var(--muted)">Saldo do período</div>'+
+    const ent=somaMov('ENTRADA',iv[0],iv[1]), sai=somaMov('SAIDA',iv[0],iv[1]);
+    saldo='<section class="item" style="display:block">'+
+      '<div style="font-size:12px;color:var(--muted)">Saldo do período selecionado</div>'+
       '<div class="val2" style="font-size:24px">'+brl(ent-sai)+'</div>'+
       '<div style="display:flex;gap:16px;margin-top:8px;font-size:13px"><span style="color:var(--emerald)">▲ Entradas '+brl(ent)+'</span><span style="color:var(--rose)">▼ Saídas '+brl(sai)+'</span></div>'+
-    '</section>'+
-    blocoCategorias('Saídas por categoria','SAIDA',iv,'var(--rose)')+
-    blocoCategorias('Entradas por categoria','ENTRADA',iv,'var(--emerald)')+
-    '<button class="btnS" style="width:100%;margin-top:6px" onclick="exportarCsv()">'+IC.baixar+' Exportar em CSV (Excel)</button>'+
-    '<button class="btnS" style="width:100%;margin-top:8px" onclick="abrirEvolucao()">Evolução da farmácia (6 meses)</button>'+
-    '<button class="btnS" style="width:100%;margin-top:8px" onclick="abrirComparativo()">Comparar com o mês anterior</button>';
+    '</section>';
+    detalhe=blocoCategorias('Saídas por categoria','SAIDA',iv,'var(--rose)')+
+            blocoCategorias('Entradas por categoria','ENTRADA',iv,'var(--emerald)');
   }
-  return '<div class="chips">'+per.map(function(p){ return '<button class="chip '+(relPeriodo===p[0]?'on':'')+'" onclick="relPeriodo=\''+p[0]+'\';render()">'+p[1]+'</button>'; }).join('')+'</div>'+
+  const seletor='<div class="chips">'+per.map(function(p){ return '<button class="chip '+(relPeriodo===p[0]?'on':'')+'" onclick="relPeriodo=\''+p[0]+'\';render()">'+p[1]+'</button>'; }).join('')+'</div>'+
     (relPeriodo==='custom'?'<div class="duo"><div style="flex:1"><label class="campo">De</label><input type="date" value="'+relDe+'" onchange="relDe=this.value;render()"/></div><div style="flex:1"><label class="campo">Até</label><input type="date" value="'+relAte+'" onchange="relAte=this.value;render()"/></div></div>':'')+
-    '<button class="btnS" style="width:100%;margin-top:6px" onclick="abrirMesesAnteriores()">Meses anteriores</button>'+
-    corpo;
+    '<div class="dica" style="margin-top:6px">O período vale para o saldo e para o detalhamento por categoria. Panorama, projeção e metas são sempre do mês atual.</div>';
+
+  // Metas: teto de gastos e meta de retirada lado a lado
+  let retirada='';
+  if(podeFazer('relatorios')){
+    try{
+      const sit=situacaoRetirada(metaLucroPct);
+      const dentro=sit.restante>=0;
+      retirada='<div class="cmpCard" style="margin-top:8px">'+
+        '<div class="cmpCardTopo"><span>Meta de retirada ('+metaLucroPct+'% do saldo disponível)</span><strong>'+brl(sit.retiradaAlvo)+'</strong></div>'+
+        '<div class="cmpMini">Já retirado no mês: '+brl(sit.jaRetirado)+'</div>'+
+        '<div class="cmpCardTopo" style="margin-top:6px"><span>'+(dentro?'Ainda cabe retirar':'Passou da meta em')+'</span><strong style="color:'+(dentro?'inherit':'var(--rose)')+'">'+brl(Math.abs(sit.restante))+'</strong></div>'+
+      '</div>';
+    }catch(e){ console.error(e); }
+  }
+  const metas=(cartaoMetaGastos()||'<div class="vazio">Nenhum teto de gastos configurado. Defina em Menu → Usuários e permissões.</div>')+retirada;
+
+  return seletor+
+    '<h1 class="blocoTit">Como estou</h1>'+
+    blocoPanoramaGestao()+
+    blocoProjecao()+
+    '<h2 class="sec">Saldo do período</h2>'+saldo+
+    '<h1 class="blocoTit">Metas</h1>'+metas+
+    (podeFazer('relatorios')?'<div class="grupoAcoes" style="margin-top:8px">'+linhaAcao('Detalhar meta de retirada','Saldo disponível, base de cálculo e retiradas','abrirMetaLucro()')+'</div>':'')+
+    '<h1 class="blocoTit">Comparar</h1>'+
+    '<div class="grupoAcoes">'+
+      linhaAcao('Mês atual × mês anterior','Vendas, saídas e saldo lado a lado','abrirComparativo()')+
+      linhaAcao('Evolução mensal','Últimos 6 meses','abrirEvolucao()')+
+      linhaAcao('Visão anual','Resultado mês a mês no ano','abrirVisaoAnual()')+
+      linhaAcao('Histórico por mês','Abrir um mês anterior no período acima','abrirMesesAnteriores()')+
+    '</div>'+
+    '<h1 class="blocoTit">Detalhar</h1>'+
+    '<div class="grupoAcoes">'+
+      linhaAcao('DRE do mês','Demonstrativo de resultado','abrirDRE()')+
+      linhaAcao('Saídas por categoria, mês a mês','Quadro comparativo','abrirSaidasCategoriasMeses()')+
+      linhaAcao('Exportar lançamentos (CSV)','Planilha do período selecionado','exportarCsv()')+
+    '</div>'+
+    detalhe;
 }
 // Atalho pra ver um mês passado sem digitar datas: escolhe o mês e o
 // relatório já recalcula (entradas/saídas por categoria, CSV etc.) pra ele.
