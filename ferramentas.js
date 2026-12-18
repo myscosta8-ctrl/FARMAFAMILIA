@@ -242,16 +242,14 @@ function abrirAdministracao(){
         '<div style="font-size:14px;font-weight:500">'+escapeHtml(o.nome||o.email)+(ehAdmin?' <span class="selo" style="background:var(--pine)">admin</span>':'')+'</div>'+
         '<div style="font-size:11px;color:var(--muted)">'+escapeHtml(o.email)+'</div>'+
         '<div style="font-size:11px;color:var(--muted);margin-top:2px">'+(o.somente_scanner?'Só leitor de boleto':(o.visao_simples?'Visão de acompanhamento':'App completo'))+'</div>'+
-        (ehAdmin?'':'<button class="btnS" style="margin-top:6px;padding:5px 10px;font-size:11.5px" onclick="alternarLeitor(\''+encodeURIComponent(o.email)+'\')">'+(o.somente_scanner?'Tirar de "só leitor"':'Deixar só como leitor de boleto')+'</button>')+'</div>'+
+        (ehAdmin?'':'<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"><button class="btnS" style="padding:5px 10px;font-size:11.5px" onclick="alternarLeitor(\''+encodeURIComponent(o.email)+'\')">'+(o.somente_scanner?'Tirar de "só leitor"':'Deixar só como leitor de boleto')+'</button>'+
+          '<button class="btnS" style="padding:5px 10px;font-size:11.5px" onclick="abrirSenhaUsuario(\''+encodeURIComponent(o.email)+'\')">Redefinir senha</button>'+
+          '<button class="btnS" style="padding:5px 10px;font-size:11.5px" onclick="removerUsuario(\''+encodeURIComponent(o.email)+'\')">Remover acesso</button></div>')+'</div>'+
         ((ehAdmin||o.somente_scanner)?'':'<button class="chave'+(o.visao_simples?'':' chaveOn')+'" onclick="alternarVisao(\''+encodeURIComponent(o.email)+'\')"><span></span></button>')+
         '</div>';
     }).join(''):'<div class="vazio">Nenhum usuário cadastrado.</div>')+
     '<div class="dica">Chave ligada = app completo. Desligada = só acompanhamento (vê os números, não lança).</div>'+
-    '<h2 class="sec" style="margin-top:16px">Cadastrar leitor de boleto</h2>'+
-    '<div class="dica" style="margin-top:0">Crie primeiro o e-mail e a senha em Supabase → Authentication → Users. Depois cadastre o mesmo e-mail aqui: essa pessoa só vê a tela de leitura e envio de boletos.</div>'+
-    '<input id="leitorEmail" inputmode="email" autocapitalize="none" placeholder="E-mail do leitor"/>'+
-    '<input id="leitorNome" placeholder="Nome (opcional)" style="margin-top:8px"/>'+
-    '<button class="primario" id="leitorBtn" onclick="cadastrarLeitor()">Cadastrar leitor</button>'+
+    '<button class="primario" style="margin-top:12px" onclick="abrirNovoUsuario()">+ Novo usuário</button>'+
     '<div class="dica">As mudanças valem assim que a pessoa recarregar o aplicativo.</div>');
 }
 // Backup num lugar só: o automático (banco, todo dia às 03:00) e a cópia em arquivo.
@@ -570,7 +568,7 @@ function abrirMenu(){
       item(IC.rel,'Evolução da farmácia','Últimos 6 meses',"abrirEvolucao()")+
       '<div class="drSecao">Conta</div>'+
       item(IC.sair,'Sair do aplicativo','',"sair()")+
-      '<div class="drRodape">Farma Família · build 2026-12-18-3</div></div>';
+      '<div class="drRodape">Farma Família · build 2026-12-18-4</div></div>';
     document.body.appendChild(ov);
     requestAnimationFrame(function(){ const d=document.getElementById('drawer'); if(d) d.classList.add('drAberto'); });
     return;
@@ -598,7 +596,7 @@ function abrirMenu(){
     item(IC.lupa,'Auditoria de consistência','Verifica a sincronização dos dados',"abrirAuditoria()")+
     item(IC.contas,'Conferência de duplicidades','Procura lançamentos repetidos',"conferirDuplicados()")+
 
-    '<div class="drRodape">Farma Família · controle comercial · build 2026-12-18-3</div>'+
+    '<div class="drRodape">Farma Família · controle comercial · build 2026-12-18-4</div>'+
   '</div>';
   document.body.appendChild(ov);
   requestAnimationFrame(function(){ const d=document.getElementById('drawer'); if(d) d.classList.add('drAberto'); });
@@ -1298,3 +1296,112 @@ const IC={
   camera:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>'
 };
 
+
+
+// ---------- Gestão de usuários dentro do app (função segura no servidor) ----------
+let novoPerfil='completo';
+async function chamarGestaoUsuarios(corpo){
+  async function uma(){
+    const s=Sessao.ler();
+    return fetchComLimite(SUPABASE_URL+'/functions/v1/gerir-usuarios',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':'Bearer '+((s&&s.token)||SUPABASE_KEY)},
+      body:JSON.stringify(corpo)
+    },30000);
+  }
+  let r=await uma();
+  if(r.status===401 && await renovarSessao()) r=await uma();
+  let d={}; try{ d=await r.json(); }catch(e){}
+  if(!r.ok||d.erro) throw new Error(d.erro||('Não consegui concluir (erro '+r.status+').'));
+  return d;
+}
+function gerarSenhaProvisoria(){
+  const letras='abcdefghijkmnpqrstuvwxyz', maius='ABCDEFGHJKLMNPQRSTUVWXYZ', nums='23456789';
+  const rnd=function(t){ const a=new Uint32Array(1); crypto.getRandomValues(a); return t.charAt(a[0]%t.length); };
+  let p=''; for(let i=0;i<4;i++) p+=rnd(letras); p+=rnd(maius)+rnd(maius); for(let i=0;i<3;i++) p+=rnd(nums);
+  return p;
+}
+function abrirNovoUsuario(){
+  if(!souAdmin){ alert('Área exclusiva do administrador.'); return; }
+  novoPerfil='completo'; fecharFolha();
+  const chip=function(id,t,sub){ return '<button class="chip'+(novoPerfil===id?' on':'')+'" data-perfil="'+id+'" onclick="escolherPerfilNovo(\''+id+'\')">'+t+'</button>'; };
+  abrirFolha('Novo usuário',
+    '<label class="campo">Nome</label><input id="nuNome" placeholder="Como a pessoa é chamada"/>'+
+    '<label class="campo">E-mail (será o login)</label><input id="nuEmail" inputmode="email" autocapitalize="none" placeholder="nome@exemplo.com"/>'+
+    '<label class="campo">Senha provisória (mínimo 8 caracteres)</label>'+
+    '<div style="display:flex;gap:8px"><input id="nuSenha" style="flex:1" autocapitalize="none" placeholder="Digite ou gere"/>'+
+      '<button class="btnS" style="padding:0 14px" onclick="document.getElementById(\'nuSenha\').value=gerarSenhaProvisoria()">Gerar</button></div>'+
+    '<label class="campo">Acesso</label>'+
+    '<div class="chips" id="nuPerfis">'+chip('completo','App completo')+chip('acompanhamento','Só acompanhamento')+chip('leitor','Só leitor de boleto')+'</div>'+
+    '<div class="dica" id="nuDica"></div>'+
+    '<button class="primario" id="nuBtn" onclick="salvarNovoUsuario()">Criar usuário</button>'+
+    '<button class="btnS" style="margin-top:8px;width:100%" onclick="abrirAdministracao()">Voltar</button>',
+    function(){ escolherPerfilNovo('completo'); });
+}
+function escolherPerfilNovo(p){
+  novoPerfil=p;
+  document.querySelectorAll('#nuPerfis .chip').forEach(function(b){ b.classList.toggle('on',b.getAttribute('data-perfil')===p); });
+  const t={completo:'Usa o app inteiro, dentro das permissões liberadas acima.',acompanhamento:'Vê os números, mas não lança nada.',leitor:'Vê só a tela de leitura e envio de boletos.'};
+  const d=document.getElementById('nuDica'); if(d) d.textContent=t[p];
+}
+async function salvarNovoUsuario(){
+  if(!souAdmin){ alert('Área exclusiva do administrador.'); return; }
+  const nome=document.getElementById('nuNome').value.trim();
+  const email=document.getElementById('nuEmail').value.trim().toLowerCase();
+  const senha=document.getElementById('nuSenha').value;
+  if(nome.length<2){ alert('Informe o nome.'); return; }
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ alert('Informe um e-mail válido.'); return; }
+  if(senha.length<8){ alert('A senha precisa ter pelo menos 8 caracteres.'); return; }
+  const b=document.getElementById('nuBtn'); b.textContent='Criando…'; b.disabled=true;
+  try{
+    await chamarGestaoUsuarios({acao:'criar',email:email,senha:senha,nome:nome,perfil:novoPerfil});
+    registrar('CRIOU','Usuário',nome+' ('+email+')',null);
+    await carregarOperadores();
+    fecharFolha();
+    abrirFolha('Usuário criado',
+      '<div class="dica" style="margin-top:0">Passe estes dados para a pessoa. Peça para trocar a senha depois, se quiser.</div>'+
+      '<div class="item" style="display:block;margin-top:8px"><div style="font-size:12px;color:var(--muted)">Nome</div><div style="font-weight:600">'+escapeHtml(nome)+'</div>'+
+      '<div style="font-size:12px;color:var(--muted);margin-top:8px">E-mail</div><div style="font-weight:600">'+escapeHtml(email)+'</div>'+
+      '<div style="font-size:12px;color:var(--muted);margin-top:8px">Senha provisória</div><div style="font-weight:600">'+escapeHtml(senha)+'</div></div>'+
+      '<button class="primario" onclick="abrirAdministracao()">Concluir</button>');
+  }catch(e){ b.textContent='Criar usuário'; b.disabled=false; alert(e.message); }
+}
+function abrirSenhaUsuario(emailCod){
+  if(!souAdmin){ alert('Área exclusiva do administrador.'); return; }
+  const email=decodeURIComponent(emailCod); const o=operadores.filter(function(x){ return String(x.email).toLowerCase()===email.toLowerCase(); })[0];
+  fecharFolha();
+  abrirFolha('Redefinir senha',
+    '<div class="dica" style="margin-top:0">'+escapeHtml((o&&o.nome)||email)+' · '+escapeHtml(email)+'</div>'+
+    '<label class="campo">Nova senha (mínimo 8 caracteres)</label>'+
+    '<div style="display:flex;gap:8px"><input id="rsSenha" style="flex:1" autocapitalize="none" placeholder="Digite ou gere"/>'+
+      '<button class="btnS" style="padding:0 14px" onclick="document.getElementById(\'rsSenha\').value=gerarSenhaProvisoria()">Gerar</button></div>'+
+    '<button class="primario" id="rsBtn" onclick="salvarSenhaUsuario(\''+emailCod+'\')">Salvar nova senha</button>'+
+    '<button class="btnS" style="margin-top:8px;width:100%" onclick="abrirAdministracao()">Voltar</button>');
+}
+async function salvarSenhaUsuario(emailCod){
+  const email=decodeURIComponent(emailCod); const senha=document.getElementById('rsSenha').value;
+  if(senha.length<8){ alert('A senha precisa ter pelo menos 8 caracteres.'); return; }
+  const b=document.getElementById('rsBtn'); b.textContent='Salvando…'; b.disabled=true;
+  try{
+    await chamarGestaoUsuarios({acao:'senha',email:email,senha:senha});
+    registrar('EDITOU','Usuário','Senha redefinida: '+email,null);
+    fecharFolha();
+    abrirFolha('Senha alterada',
+      '<div class="dica" style="margin-top:0">Passe a nova senha para a pessoa.</div>'+
+      '<div class="item" style="display:block;margin-top:8px"><div style="font-size:12px;color:var(--muted)">E-mail</div><div style="font-weight:600">'+escapeHtml(email)+'</div>'+
+      '<div style="font-size:12px;color:var(--muted);margin-top:8px">Nova senha</div><div style="font-weight:600">'+escapeHtml(senha)+'</div></div>'+
+      '<button class="primario" onclick="abrirAdministracao()">Concluir</button>');
+  }catch(e){ b.textContent='Salvar nova senha'; b.disabled=false; alert(e.message); }
+}
+async function removerUsuario(emailCod){
+  if(!souAdmin){ alert('Área exclusiva do administrador.'); return; }
+  const email=decodeURIComponent(emailCod); const o=operadores.filter(function(x){ return String(x.email).toLowerCase()===email.toLowerCase(); })[0];
+  const ok=await confirmarCred('Remover acesso','<strong>'+escapeHtml((o&&o.nome)||email)+'</strong> não conseguirá mais entrar no app. O login será apagado. Os lançamentos que a pessoa fez continuam no histórico.','Remover acesso',true);
+  if(!ok) return;
+  try{
+    await chamarGestaoUsuarios({acao:'remover',email:email});
+    registrar('EXCLUIU','Usuário',email,null);
+    await carregarOperadores();
+    fecharFolha(); abrirAdministracao();
+  }catch(e){ alert(e.message); }
+}
