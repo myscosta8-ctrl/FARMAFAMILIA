@@ -67,7 +67,7 @@ function abrirGerenciarCategorias(){
           return '<div class="item" style="margin-top:6px"><div style="flex:1">'+
             '<div style="font-size:14px;font-weight:500">'+escapeHtml(c.nome)+'</div>'+
             '<div style="font-size:11px;color:var(--muted)">'+(uso?uso+' lançamento(s)':'não usada')+'</div></div>'+
-            '<button class="pagarBtn" style="color:var(--pine);background:#EEF2F0" onclick="renomearCategoria(\''+c.id+'\')">Renomear</button>'+
+            '<button class="pagarBtn" style="color:var(--pine);background:#EEEAE9" onclick="renomearCategoria(\''+c.id+'\')">Renomear</button>'+
             '<button class="lixo" onclick="excluirCategoria(\''+c.id+'\')">'+IC.lixo+'</button></div>';
         }).join(''):'<div class="vazio">Nenhuma.</div>')+
         '<button class="chip chipNova" style="margin-top:8px" onclick="novaCategoria(\''+t+'\',\'gerenciar\')">+ nova categoria</button>';
@@ -75,10 +75,10 @@ function abrirGerenciarCategorias(){
 }
 async function renomearCategoria(id){
   const cat=categoriasFull.filter(function(c){ return c.id===id; })[0]; if(!cat) return;
-  const novoNome=(prompt('Novo nome para "'+cat.nome+'":', cat.nome)||'').trim();
+  const novoNome=await pedirTexto('Renomear categoria','Novo nome',cat.nome,'Renomear');
   if(!novoNome || novoNome===cat.nome) return;
   const uso=contaUsoCategoria(cat.nome);
-  if(uso && !confirm('Renomear e atualizar '+uso+' lançamento(s) de "'+cat.nome+'" para "'+novoNome+'"?')) return;
+  if(uso && !await confirmarTexto('Renomear e atualizar '+uso+' lançamento(s) de "'+cat.nome+'" para "'+novoNome+'"?','Renomear')) return;
   try{
     await api('categorias?id=eq.'+id,{method:'PATCH',body:JSON.stringify({nome:novoNome})});
     // atualiza os lançamentos e contas que usavam o nome antigo
@@ -97,7 +97,7 @@ async function excluirCategoria(id){
     alert('Não dá para excluir "'+cat.nome+'": há '+uso+' lançamento(s) usando ela.\n\nRenomeie esses lançamentos primeiro (ou reclassifique-os) e depois exclua.');
     return;
   }
-  if(!confirm('Excluir a categoria "'+cat.nome+'"?')) return;
+  if(!await confirmarTexto('Excluir a categoria "'+cat.nome+'"?','Excluir',true)) return;
   try{
     await api('categorias?id=eq.'+id,{method:'DELETE'});
     const lista=await api('categorias?select=*&order=nome.asc'); montarCategorias(lista);
@@ -112,9 +112,8 @@ function montarHistorico(){
   });
   historicoDesc=lista.sort();
 }
-function listaSugestoes(id){
-  return '<datalist id="'+id+'">'+historicoDesc.map(function(d){ return '<option value="'+escapeHtml(d)+'"></option>'; }).join('')+'</datalist>';
-}
+function listaSugestoes(id){ return ''; }   // sugestões agora usam a lista padrão do programa (ver sugestoesPadrao em ui.js)
+
 function somaMov(tipo,desde,ate,categoria){ return movimentos.filter(function(m){ return m.tipo===tipo&&m.ts>=desde&&m.ts<ate&&(!categoria||m.categoria===categoria); }).reduce(function(s,m){ return s+m.valor; },0); }
 function resumoVendas(){ const d0=inicioDia(),am=d0+86400000,s0=am-7*86400000,m0=new Date(new Date().getFullYear(),new Date().getMonth(),1).getTime(); return {dia:somaMov('ENTRADA',d0,am,'Venda'),semana:somaMov('ENTRADA',s0,am,'Venda'),mes:somaMov('ENTRADA',m0,am,'Venda')}; }
 function saldoDia(){ const d0=inicioDia(),am=d0+86400000; return {ent:somaMov('ENTRADA',d0,am),sai:somaMov('SAIDA',d0,am)}; }
@@ -172,10 +171,10 @@ function alertas(){
 // ---- Busca de lançamentos e contas ----
 let buscaTexto='', buscaDe='', buscaAte='', buscaTipo='TODOS';
 function abrirBusca(){
-  abrirFolha('Buscar lançamentos',
-    '<input id="bqTexto" placeholder="Distribuidora, descrição, categoria ou valor" value="'+escapeHtml(buscaTexto||'')+'" oninput="buscaTexto=this.value;resultadosBusca()"/>'+
+  abrirFolha('Buscar',
+    '<input id="bqTexto" placeholder="Lançamento, conta, cliente ou produto" value="'+escapeHtml(buscaTexto||'')+'" oninput="buscaTexto=this.value;resultadosBusca()"/>'+
     '<div class="chips" style="margin-top:10px">'+
-      [['TODOS','Tudo'],['SAIDA','Saídas do caixa'],['ENTRADA','Entradas do caixa'],['CONTAS','Contas e boletos']].map(function(t){
+      [['TODOS','Tudo'],['SAIDA','Saídas do caixa'],['ENTRADA','Entradas do caixa'],['CONTAS','Contas e boletos']].concat(podeFazer('crediario')?[['CLIENTES','Clientes'],['PRODUTOS','Produtos']]:[]).map(function(t){
         return '<button class="chip '+(buscaTipo===t[0]?'on':'')+'" onclick="buscaTipo=\''+t[0]+'\';abrirBuscaMantendo()">'+t[1]+'</button>';
       }).join('')+
     '</div>'+
@@ -205,7 +204,7 @@ function resultadosBusca(){
   }
 
   let itens=[];
-  if(buscaTipo!=='CONTAS'){
+  if(['TODOS','SAIDA','ENTRADA'].indexOf(buscaTipo)>=0){
     movimentos.forEach(function(m){
       if(buscaTipo==='SAIDA'&&m.tipo!=='SAIDA') return;
       if(buscaTipo==='ENTRADA'&&m.tipo!=='ENTRADA') return;
@@ -228,13 +227,37 @@ function resultadosBusca(){
     });
   }
   itens.sort(function(a,b){ return b.ts-a.ts; });
+  // Clientes e produtos do crediário (a busca por datas não se aplica a eles)
+  let extras=[];
+  if(podeFazer('crediario') && !de && !ate && q){
+    if(buscaTipo==='TODOS'||buscaTipo==='CLIENTES'){
+      const res=(typeof credResumo==='function')?credResumo():{};
+      clientesCred.forEach(function(c){
+        if(String(c.nome+' '+(c.telefone||'')+' '+(c.documento||'')).toLowerCase().indexOf(q)<0) return;
+        const r=res[c.id]||{saldo:0};
+        extras.push({tipo:'cli',id:c.id,titulo:c.nome,sub:'Cliente do crediário'+(c.telefone?' · '+c.telefone:''),texto:r.saldo>0.004?'Deve '+brl(r.saldo):'Sem saldo'});
+      });
+    }
+    if(buscaTipo==='TODOS'||buscaTipo==='PRODUTOS'){
+      catalogoCred.forEach(function(p){
+        if(String(p.nome+' '+(p.codigo_barras||'')).toLowerCase().indexOf(q)<0) return;
+        extras.push({tipo:'prod',id:p.id,titulo:p.nome,sub:'Produto · '+(p.codigo_barras||'sem código de barras'),texto:p.preco?brl(p.preco):''});
+      });
+    }
+    extras=extras.slice(0,30);
+  }
 
   const total=itens.reduce(function(s,x){ return s+(x.entrada?x.valor:-x.valor); },0);
   const soma=itens.reduce(function(s,x){ return s+x.valor; },0);
 
-  if(!itens.length){ alvo.innerHTML='<div class="vazio">Nada encontrado. Tente outra palavra ou limpe as datas.</div>'; return; }
+  if(!itens.length && !extras.length){ alvo.innerHTML='<div class="vazio">Nada encontrado. Tente outra palavra ou limpe as datas.</div>'; return; }
 
-  alvo.innerHTML='<div class="totalAberto"><span>'+itens.length+' resultado(s)</span><strong>'+brl(soma)+'</strong></div>'+
+  const htmlExtras=extras.map(function(x){
+    const acao=x.tipo==='cli'?"fecharFolha();abrirCliente('"+x.id+"')":"fecharFolha();abrirProdutoCred(catalogoCred.filter(function(p){return p.id==='"+x.id+"'})[0],'catalogo')";
+    return '<div class="item" style="margin-top:8px;cursor:pointer" onclick="'+acao+'"><div style="flex:1"><div style="font-size:14px;font-weight:500">'+escapeHtml(x.titulo)+'</div>'+
+      '<div style="font-size:11.5px;color:var(--muted)">'+escapeHtml(x.sub)+'</div></div><div class="val2">'+escapeHtml(x.texto)+'</div></div>';
+  }).join('');
+  alvo.innerHTML=(itens.length?'<div class="totalAberto"><span>'+itens.length+' resultado(s)</span><strong>'+brl(soma)+'</strong></div>':'')+htmlExtras+
     itens.slice(0,80).map(function(x){
       return '<div class="item" style="margin-top:8px'+(x.tipo==='mov'?';cursor:pointer" onclick="fecharFolha();abrirEditar(\''+x.id+'\')':'"')+'>'+
         '<div style="flex:1"><div style="font-size:14px;font-weight:500">'+escapeHtml(x.titulo)+'</div>'+
@@ -276,7 +299,7 @@ function conferirDuplicados(){
           return '<div class="item" style="margin-top:8px;display:block">'+
             '<div style="font-size:14px;font-weight:500">'+escapeHtml(x.a.desc)+' — '+brl(x.a.valor)+'</div>'+
             '<div style="font-size:11.5px;color:var(--muted);margin-top:3px">'+x.tipo+' · '+x.motivo+' · '+dm(x.a.venc)+'</div>'+
-            (x.idB?'<button class="pagarBtn" style="color:var(--rose);background:#FDECEC;margin-top:6px" onclick="apagarMov(\''+x.idB+'\')">Excluir a segunda cópia</button>':'')+
+            (x.idB?'<button class="pagarBtn" style="color:var(--rose);background:#EEEAE9;margin-top:6px" onclick="apagarMov(\''+x.idB+'\')">Excluir a segunda cópia</button>':'')+
           '</div>';
         }).join('')
       : '<div class="vazio">Nenhuma repetição encontrada. Está tudo certo.</div>');
@@ -401,7 +424,7 @@ function vSimples(){
       '<div style="font-size:11.5px;color:var(--muted)">'+abertas.length+' conta(s)</div></div>'+
       '<div class="val2">'+brl(totalAberto)+'</div></div>'+
     (proximas.length
-      ? '<div class="item" style="border-color:#F0C4CB;background:#FDECEC"><div style="flex:1">'+
+      ? '<div class="item" style="border-color:var(--line);background:#EEEAE9"><div style="flex:1">'+
         '<div style="font-size:14px;font-weight:600;color:var(--rose)">Vence nos próximos 7 dias</div>'+
         '<div style="font-size:11.5px;color:var(--muted)">'+proximas.length+' conta(s)</div></div>'+
         '<div class="val2" style="color:var(--rose)">'+brl(totalProx)+'</div></div>'
@@ -658,7 +681,7 @@ async function gerarResumoIA(){
     const data=await resp.json();
     if(!area){}
     else if(data.erro){
-      area.innerHTML='<div class="dica" style="color:var(--rose);background:#FDECEC;border-radius:10px;padding:10px 12px">'+escapeHtml(data.erro)+'</div>';
+      area.innerHTML='<div class="dica" style="color:var(--rose);background:#EEEAE9;border-radius:10px;padding:10px 12px">'+escapeHtml(data.erro)+'</div>';
     }else if(data.texto){
       area.innerHTML='<div class="cmpCard" style="margin-top:2px"><div style="font-size:13.5px;line-height:1.6">'+escapeHtml(data.texto).replace(/\n/g,'<br>')+'</div></div>';
     }else{
@@ -835,7 +858,7 @@ function abrirMetaLucro(){
     '<div class="cmpCard" style="margin-top:8px"><div class="cmpCardTopo"><span>Saldo disponível (base da meta)</span></div>'+
       '<div class="cmpCardVal">'+brl(sit.saldoDisponivel)+'</div>'+
       '<div class="cmpMini">saldo acumulado menos o que ainda falta pagar este mês</div></div>'+
-    '<div class="cmpCard" style="margin-top:8px"><div class="cmpCardTopo"><span>'+(dentro?'Ainda cabe retirar':'Passou da meta em')+'</span><strong style="color:'+cor+'">'+brl(Math.abs(sit.restante))+'</strong></div>'+
+    '<div class="cmpCard" style="margin-top:8px"><div class="cmpCardTopo"><span>'+(dentro?'Disponível para retirada':'Excedeu a meta em')+'</span><strong style="color:'+cor+'">'+brl(Math.abs(sit.restante))+'</strong></div>'+
       '<div class="cmpMini">considera Retirada, Sangria, Pró-labore e Retirada de sócio já lançados este mês</div></div>'+
 
     (souAdmin ? '<div class="dica" style="margin-top:12px">Para mudar a meta de '+metaLucroPct+'%, vá em Menu → Usuários e permissões.</div>' : '')

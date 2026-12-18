@@ -27,7 +27,72 @@ function mostrarLogin(msg){
   btn.onclick=fazer;
   document.getElementById('lSenha').addEventListener('keydown',function(e){ if(e.key==='Enter') fazer(); });
 }
-function sair(){ if(!confirm('Sair do aplicativo?'))return; Sessao.limpar(); try{localStorage.removeItem('copia')}catch(e){} mostrarLogin(); }
+async function sair(){ if(!await confirmarTexto('Sair do aplicativo?','Sair'))return; Sessao.limpar(); try{localStorage.removeItem('copia')}catch(e){} mostrarLogin(); }
+
+// ============================================================
+//  Janelas padrão (substituem alert/confirm/prompt nativos do navegador)
+// ============================================================
+function janelaPadrao(titulo,corpo,botoes){
+  return new Promise(function(resolve){
+    const ov=document.createElement('div'); ov.className='overlay';
+    ov.innerHTML='<div class="folha"><div class="folhaAlca"></div>'+
+      '<div style="display:flex;align-items:center;gap:10px;margin-bottom:4px"><div class="iconC" style="background:#EEEAE9;color:var(--muted)">'+IC.alerta+'</div><span class="folhaTitulo">'+escapeHtml(titulo)+'</span></div>'+
+      corpo+botoes.map(function(b,i){ return '<button class="'+b.cls+'" style="'+(i===0?'margin-top:18px':'margin-top:8px;width:100%')+'" data-i="'+i+'">'+escapeHtml(b.txt)+'</button>'; }).join('')+'</div>';
+    document.body.appendChild(ov);
+    function fechar(v){ ov.remove(); resolve(v); }
+    ov.onclick=function(e){ if(e.target===ov) fechar(botoes.length>1?null:true); };
+    botoes.forEach(function(b,i){ ov.querySelector('[data-i="'+i+'"]').onclick=function(){ fechar(b.valor()); }; });
+    const campo=ov.querySelector('input,textarea'); if(campo){ campo.focus(); if(campo.select) campo.select(); }
+  });
+}
+function textoHtml(t){ return escapeHtml(String(t)).replace(/\n/g,'<br>'); }
+function confirmarTexto(msg,okTxt,perigo){
+  return janelaPadrao('Confirmação','<div class="dica" style="margin-top:10px">'+textoHtml(msg)+'</div>',
+    [{cls:perigo?'btnExcluir':'primario',txt:okTxt||'Confirmar',valor:function(){return true;}},{cls:'btnS',txt:'Cancelar',valor:function(){return false;}}]);
+}
+function pedirTexto(titulo,rotulo,inicial,okTxt){
+  const id='pt'+Date.now();
+  return janelaPadrao(titulo,'<label class="campo">'+escapeHtml(rotulo)+'</label><input id="'+id+'" value="'+escapeHtml(inicial||'')+'"/>',
+    [{cls:'primario',txt:okTxt||'Salvar',valor:function(){ return (document.getElementById(id).value||'').trim(); }},{cls:'btnS',txt:'Cancelar',valor:function(){return null;}}]);
+}
+function mostrarTextoCopia(titulo,texto){
+  const id='tc'+Date.now();
+  janelaPadrao(titulo,'<textarea id="'+id+'" readonly rows="6" style="margin-top:10px;width:100%">'+escapeHtml(texto)+'</textarea>',
+    [{cls:'primario',txt:'Fechar',valor:function(){return true;}}]);
+}
+// Avisos: o alert() do navegador passa a abrir a janela padrão do programa.
+window.alert=function(msg){
+  janelaPadrao('Aviso','<div class="dica" style="margin-top:10px">'+textoHtml(msg)+'</div>',[{cls:'primario',txt:'Entendi',valor:function(){return true;}}]);
+};
+// Lista de sugestões padrão (no lugar da lista nativa do navegador)
+(function(){
+  let caixa=null;
+  const norm=function(t){ return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); };
+  function fechar(){ if(caixa){ caixa.remove(); caixa=null; } }
+  function mostrar(inp){
+    fechar();
+    const q=norm(inp.value).trim(); if(!q) return;
+    const base=(typeof historicoDesc!=='undefined'&&historicoDesc)||[];
+    const ach=base.filter(function(d){ const n=norm(d); return n.indexOf(q)>=0 && n!==q; })
+      .sort(function(a,b){ return (norm(a).indexOf(q)===0?0:1)-(norm(b).indexOf(q)===0?0:1); }).slice(0,6);
+    if(!ach.length) return;
+    const r=inp.getBoundingClientRect();
+    caixa=document.createElement('div'); caixa.className='sugBox';
+    caixa.style.cssText='position:fixed;left:'+r.left+'px;top:'+(r.bottom+4)+'px;width:'+r.width+'px;z-index:99999';
+    caixa.innerHTML=ach.map(function(d,i){ return '<button type="button" class="sugItem" data-i="'+i+'">'+escapeHtml(d)+'</button>'; }).join('');
+    caixa.addEventListener('mousedown',function(e){ e.preventDefault(); });
+    caixa.addEventListener('click',function(e){
+      const b=e.target.closest('.sugItem'); if(!b) return;
+      inp.value=ach[+b.getAttribute('data-i')]; fechar();
+      inp.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    document.body.appendChild(caixa);
+  }
+  document.addEventListener('input',function(e){ if(e.target&&e.target.getAttribute&&e.target.getAttribute('data-sug')) mostrar(e.target); });
+  document.addEventListener('focusout',function(e){ if(e.target&&e.target.getAttribute&&e.target.getAttribute('data-sug')) setTimeout(fechar,150); });
+  window.addEventListener('scroll',fechar,true); window.addEventListener('resize',fechar);
+})();
+
 
 // ============================================================
 //  ESTRUTURA
@@ -89,9 +154,21 @@ function render(){
   else if(aba==='contas')m.innerHTML=av+vContas();
   else if(aba==='crediario')m.innerHTML=av+vCrediario();
   else m.innerHTML=av+vAnalise();
-  document.getElementById('fab').style.display=(aba==='caixa'||aba==='contas')?'grid':'none';
+  document.getElementById('fab').style.display='grid';
 }
-function acaoFab(){ if(!podeFazer('criar')){ bloqueado('criar'); return; } if(aba==='caixa')abrirMov(); else if(aba==='contas')abrirConta(); }
+function acaoFab(){ abrirAtalhoNovo(); }
+// Atalho "+" único: o mesmo em todas as abas.
+function abrirAtalhoNovo(){
+  const it=[];
+  if(podeFazer('criar')){
+    it.push(linhaAcao('Venda do dia','Lançar o total vendido',"fecharFolha();abrirVenda()"));
+    it.push(linhaAcao('Entrada ou saída no caixa','Despesa, retirada, outra receita',"fecharFolha();abrirMov()"));
+    it.push(linhaAcao('Boleto ou conta','A pagar ou a receber, com vencimento',"fecharFolha();abrirConta()"));
+  }
+  if(podeFazer('crediario')) it.push(linhaAcao('Compra no crediário','Escolher o cliente e os produtos',"abrirEscolhaClienteCred()"));
+  if(!it.length){ bloqueado('criar'); return; }
+  abrirFolha('Novo lançamento','<div class="grupoAcoes">'+it.join('')+'</div>');
+}
 async function recarregar(){ try{ await carregarTudo(); }catch(e){ console.error(e); } render(); }
 
 // ============================================================
@@ -141,7 +218,7 @@ function cartaoProjecaoInicio(){
   if(podeFazer('relatorios')){
     const sit=situacaoRetirada(metaLucroPct);
     h+=linha('Meta de retirada ('+metaLucroPct+'%)', brl(sit.retiradaAlvo));
-    h+=linha(sit.restante>=0?'Ainda cabe retirar':'Passou da meta em', brl(Math.abs(sit.restante)), sit.restante<0?'var(--rose)':'');
+    h+=linha(sit.restante>=0?'Disponível para retirada':'Excedeu a meta em', brl(Math.abs(sit.restante)), sit.restante<0?'var(--rose)':'');
   }
   if(p.diasSemLancar>0) h+='<div style="font-size:11.5px;color:var(--muted);margin-top:8px">'+(p.diasSemLancar===1?'1 dia sem venda lançada':p.diasSemLancar+' dias sem venda lançada')+' — a projeção usa só os dias lançados.</div>';
   return h+'</div>';
@@ -156,12 +233,10 @@ function vInicio(){
   let al='';
   if(a.contas>0){
     const p=a.proxima;
-    al+=alertaCard(IC.relogio,'var(--rose)','#FDECEC',
-      a.contas+' conta'+(a.contas===1?'':'s')+' a vencer em 7 dias','',
+    al+=alertaCard(IC.relogio,'var(--rose)','#EEEAE9',
+      a.contas+' conta'+(a.contas===1?'':'s')+' a vencer em 7 dias',
+      p?('Próxima: '+escapeHtml(p.desc)+' · '+dm(p.venc)+(diasAte(p.venc)===0?' (hoje)':diasAte(p.venc)<0?' (atrasada)':'')):'',
       brl(a.contasTotal),"irPara('contas')",'Total');
-    if(p) al+=alertaCard(IC.contas,'var(--muted)','#EEEAE9',
-      'Próxima: '+p.desc, dm(p.venc)+(diasAte(p.venc)===0?' · vence hoje':diasAte(p.venc)<0?' · atrasada':' · em '+diasAte(p.venc)+' dia(s)'),
-      brl(p.valor),"irPara('contas')",'Valor');
   }
   if(a.semVenda && a.semVenda.length){
     const f=a.semVenda.map(function(d){ return d.slice(8,10)+'/'+d.slice(5,7); });
@@ -184,26 +259,41 @@ function vInicio(){
     ? recentes.map(function(m){
         const e=m.tipo==='ENTRADA', ed=podeEditar(m), og=origemTag(m.origem);
         return '<div class="item"'+(ed?' style="cursor:pointer" onclick="abrirEditar(\''+m.id+'\')"':'')+'>'+
-          '<div class="iconC" style="background:'+(e?'#E7F6EF':'#FDECEC')+';color:'+(e?'var(--emerald)':'var(--rose)')+'">'+(e?IC.up:IC.down)+'</div>'+
+          '<div class="iconC" style="background:'+(e?'#EEEAE9':'#EEEAE9')+';color:'+(e?'var(--emerald)':'var(--rose)')+'">'+(e?IC.up:IC.down)+'</div>'+
           '<div style="flex:1"><div style="font-size:14px;font-weight:500">'+escapeHtml(m.desc||m.categoria||'Lançamento')+'</div>'+
           '<div style="font-size:11.5px;color:var(--muted)">'+dm(dataLocal(m.ts))+' · '+escapeHtml(m.categoria||'')+(splitTexto(m)?' · '+escapeHtml(splitTexto(m)):(og?' · '+escapeHtml(og.t):''))+'</div></div>'+
           '<div style="text-align:right"><div class="val2" style="color:'+(e?'var(--emerald)':'var(--rose)')+'">'+(e?'+':'−')+' '+brl(m.valor)+'</div>'+
           (ed?'<div style="font-size:10.5px;color:var(--muted);margin-top:2px">toque para corrigir</div>':'')+'</div></div>';
       }).join('')
     : '<div class="vazio">Nenhum lançamento ainda.</div>';
-  return '<h2 class="sec" style="margin-top:0">Precisa de atenção</h2>'+al+
-    '<h2 class="sec">Vendas</h2>'+
-    '<div style="display:grid;gap:10px">'+
-      '<section class="hero"><div class="brilho"></div><div class="lbl">Venda do mês</div><div class="val">'+brl(r.mes)+'</div>'+linhaSplitVenda(vendaPorOrigem(inicioMes,fimMes),true)+
+  let retirada='';
+  if(podeFazer('relatorios')){
+    try{
+      const sit=situacaoRetirada(metaLucroPct), ok=sit.restante>=0;
+      retirada='<h2 class="sec">Retirada do mês</h2>'+
+        '<div class="cmpCard" style="cursor:pointer" onclick="abrirMetaLucro()">'+
+        '<div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em">'+(ok?'Disponível para retirada':'Excedeu a meta em')+'</div>'+
+        '<div style="font-size:22px;font-weight:700;margin-top:3px;'+(ok?'':'color:var(--rose)')+'">'+brl(Math.abs(sit.restante))+'</div>'+
+        '<div style="font-size:12px;color:var(--muted);margin-top:2px">Meta de '+metaLucroPct+'% sobre '+brl(sit.saldoDisponivel)+' disponíveis · já retirado no mês: '+brl(sit.jaRetirado)+'</div></div>';
+    }catch(e){ console.error('Retirada do mês falhou:',e); }
+  }
+  return '<div class="gridInicio">'+
+    '<div class="gA"><h2 class="sec" style="margin-top:0">Pendências</h2>'+al+'</div>'+
+    '<div class="gB"><h2 class="sec" style="margin-top:0">Vendas</h2>'+
+    '<div class="vendasBox" style="display:grid;gap:10px">'+
+      '<section class="hero"><div class="brilho"></div><div class="lbl">Faturamento do mês</div><div class="val">'+brl(r.mes)+'</div>'+linhaSplitVenda(vendaPorOrigem(inicioMes,fimMes),true)+
         '</section>'+
       '<div class="duo">'+
         '<div class="mini"><div class="l">Hoje</div><div class="v">'+brl(r.dia)+'</div></div>'+
         '<div class="mini" style="cursor:pointer" onclick="abrirVendasMes()"><div class="l">Semana</div><div class="v">'+brl(r.semana)+'</div></div>'+
       '</div>'+
-      cartaoProj+
-    '</div>'+
-    '<button class="btnP" style="justify-self:start;margin-top:10px" onclick="abrirVenda()">+ Lançar venda</button>'+
-    '<h2 class="sec">Últimos lançamentos</h2>'+listaRecentes;
+    '</div></div>'+
+    (retirada?'<div class="gC">'+retirada.replace('<h2 class="sec">','<h2 class="sec" style="margin-top:0">')+'</div>':'')+
+    '<div class="gD"><details class="recolhe" style="margin-top:0"><summary>Ver projeção do mês e últimos lançamentos</summary>'+
+      '<div class="gridDet"><div class="gCel">'+cartaoProj+'</div>'+
+      '<div class="gCel"><h2 class="sec" style="margin-top:0">Últimos lançamentos</h2>'+listaRecentes+'</div></div>'+
+    '</details></div>'+
+  '</div>';
 }
 function alertaCard(icon,cor,bg,titulo,sub,valor,onclick,rotuloValor){
   return '<div class="item" style="cursor:pointer" onclick="'+onclick+'">'+
@@ -244,7 +334,7 @@ function porValorNoCampo(id,valor){
 }
 // Cria uma categoria nova (fica disponível para os 3 usuários)
 async function novaCategoria(tipo,alvo){
-  const nome=(prompt('Nome da nova categoria:')||'').trim();
+  const nome=await pedirTexto('Nova categoria','Nome da categoria','','Criar');
   if(!nome) return;
   try{
     await api('categorias',{method:'POST',body:JSON.stringify({nome:nome,tipo:tipo})});
@@ -296,7 +386,7 @@ let editTipo='ENTRADA',editCat='Venda';
 // bater com o extrato do banco depois (o que é dinheiro nunca aparece lá).
 const ORIGENS_PAG=[['DINHEIRO','Dinheiro'],['BANCO','Pix / Banco'],['CARTAO','Cartão']];
 function origemTag(o){
-  const m={DINHEIRO:{t:'Dinheiro',c:'#8A5A00',bg:'#FDF1DC'}, BANCO:{t:'Pix/Banco',c:'var(--pine)',bg:'var(--amberSoft)'}, CARTAO:{t:'Cartão',c:'#5B4B8A',bg:'#EEE9F7'}};
+  const m={DINHEIRO:{t:'Dinheiro',c:'#8A5A00',bg:'#EEEAE9'}, BANCO:{t:'Pix/Banco',c:'var(--pine)',bg:'var(--amberSoft)'}, CARTAO:{t:'Cartão',c:'#5B4B8A',bg:'#EEEAE9'}};
   return m[o]||null;
 }
 // Texto curto da divisão dentro do próprio card ("Dinheiro R$389,00 · Pix/Cartão R$512,54").
@@ -345,7 +435,7 @@ function abrirEditar(id){
       : '<label class="campo">Valor</label><input id="ev" inputmode="numeric" oninput="mascaraMoeda(this);previa(\'ev\',\'ePrev\')" value="'+valorFmt+'"/>'+
         '<div id="ePrev" class="previa"></div>')+
     '<label class="campo">Categoria</label><div class="chips" id="eCats"></div>'+
-    '<label class="campo">Descrição</label>'+listaSugestoes('sugEdit')+'<input id="ed" list="sugEdit" value="'+escapeHtml(m.desc||'')+'"/>'+
+    '<label class="campo">Descrição</label>'+listaSugestoes('sugEdit')+'<input id="ed" data-sug="1" autocomplete="off" value="'+escapeHtml(m.desc||'')+'"/>'+
     (editDividido ? '' :
       '<label class="campo" id="eOrigemLabel">'+(editTipo==='SAIDA'?'De onde saiu o dinheiro':'Onde caiu esse dinheiro')+' (opcional)</label>'+chipsOrigem('eOrigemChips',editOrigem,'escolherEditOrigem'))+
     '<label class="campo">Data</label><input id="edata" type="date" value="'+dataISO+'"/>'+
@@ -502,7 +592,7 @@ function redesenharVendasMes(){
         const ed=podeEditar(m); const og=origemTag(m.origem);
         const dt=new Date(m.ts);
         return '<div class="item"'+(ed?' style="cursor:pointer" onclick="fecharFolha();abrirEditar(\''+m.id+'\')"':'')+'>'+
-          '<div class="iconC" style="background:#E7F6EF;color:var(--emerald)">'+IC.up+'</div>'+
+          '<div class="iconC" style="background:#EEEAE9;color:var(--emerald)">'+IC.up+'</div>'+
           '<div style="flex:1"><div style="font-size:14px;font-weight:500">'+dt.toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit'})+'</div>'+
           '<div style="font-size:11.5px;color:var(--muted)">'+escapeHtml(splitTexto(m)||og&&og.t||(m.desc&&m.desc!=='Venda'?m.desc:'')||'')+'</div></div>'+
           '<div style="text-align:right"><div class="val2" style="color:var(--emerald)">'+brl(m.valor)+'</div>'+
@@ -520,7 +610,7 @@ function redesenharVendasMes(){
     linhaSplitVenda(vendaPorOrigem(ini,fim))+
     (vendasDoMes.length?'<div class="dica" style="text-align:center;margin-top:2px">Média por dia lançado: '+brl(media)+'</div>':'')+
     (diasFaltando.length
-      ? '<div class="dica" style="color:var(--rose);background:#FDECEC;border-radius:10px;padding:9px 12px;margin-top:8px">'+
+      ? '<div class="dica" style="color:var(--rose);background:#EEEAE9;border-radius:10px;padding:9px 12px;margin-top:8px">'+
           diasFaltando.length+' dia(s) '+(ehMesAtual?'até hoje ':'')+'sem venda lançada: '+
           diasFaltando.map(function(d){ return dm(d); }).join(', ')+
         '</div>'
@@ -535,7 +625,7 @@ function vCaixa(){
   const doDia=movimentos.filter(function(m){ return m.ts>=d0&&m.ts<am; }).sort(function(a,b){ return b.ts-a.ts; });
   const ehHoje = caixaData===hojeISO();
   return '<div><label class="campo" style="margin-top:0">Dia</label><input type="date" value="'+caixaData+'" onchange="caixaData=this.value;render()"/></div>'+
-    '<div class="grupoAcoes">'+linhaAcao('Vendas do mês, dia a dia','Dinheiro e eletrônico por dia','abrirVendasMes()')+'</div>'+
+    '<div class="grupoAcoes">'+linhaAcao('Vendas do mês por dia','Dinheiro e eletrônico, dia a dia','abrirVendasMes()')+'</div>'+
     '<div class="trio">'+
       '<div class="mini"><div class="l">Entradas</div><div class="v" style="color:var(--emerald)">'+brl(ent)+'</div></div>'+
       '<div class="mini"><div class="l">Saídas</div><div class="v" style="color:var(--rose)">'+brl(sai)+'</div></div>'+
@@ -543,7 +633,7 @@ function vCaixa(){
     '</div>'+
     '<h2 class="sec">Movimentos '+(ehHoje?'de hoje':'de '+dm(caixaData))+'</h2>'+
     (doDia.length?doDia.map(function(m){ const e=m.tipo==='ENTRADA'; const ed=podeEditar(m); const og=origemTag(m.origem); return '<div class="item"'+(ed?' style="cursor:pointer" onclick="abrirEditar(\''+m.id+'\')"':'')+'>'+
-      '<div class="iconC" style="background:'+(e?'#E7F6EF':'#FDECEC')+';color:'+(e?'var(--emerald)':'var(--rose)')+'">'+(e?IC.up:IC.down)+'</div>'+
+      '<div class="iconC" style="background:'+(e?'#EEEAE9':'#EEEAE9')+';color:'+(e?'var(--emerald)':'var(--rose)')+'">'+(e?IC.up:IC.down)+'</div>'+
       '<div style="flex:1"><div style="font-size:14px;font-weight:500">'+escapeHtml(m.desc||m.categoria||'Lançamento')+'</div>'+
       '<div style="font-size:11.5px;color:var(--muted);margin-top:2px">'+escapeHtml(m.categoria||'')+' · '+new Date(m.ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+
       (splitTexto(m)?' · '+escapeHtml(splitTexto(m)):(og?' <span class="tag" style="color:'+og.c+';background:'+og.bg+';margin-left:4px;padding:1px 6px">'+escapeHtml(og.t)+'</span>':''))+'</div></div>'+
@@ -559,7 +649,7 @@ function abrirMov(){
     '<label class="campo">Valor</label><input id="mv" inputmode="numeric" placeholder="0,00" oninput="mascaraMoeda(this);previa(\'mv\',\'mPrev\')"/>'+
     '<div id="mPrev" class="previa"></div>'+
     '<label class="campo">Categoria</label><div class="chips" id="mCats"></div>'+
-    '<label class="campo">Descrição / natureza do gasto</label><input id="md" list="sugMov" oninput="aplicarSugestao(\'md\',\'mCats\',movTipo,\'escolherMovCat\')" placeholder="Ex: Energia, frete, salário"/>'+listaSugestoes('sugMov')+'<div id="mCatsSug" class="sugLinha"></div>'+
+    '<label class="campo">Descrição / natureza do gasto</label><input id="md" data-sug="1" autocomplete="off" oninput="aplicarSugestao(\'md\',\'mCats\',movTipo,\'escolherMovCat\')" placeholder="Ex: Energia, frete, salário"/>'+listaSugestoes('sugMov')+'<div id="mCatsSug" class="sugLinha"></div>'+
     '<div id="mOrigemBloco"><label class="campo" id="mOrigemLabel">De onde saiu o dinheiro</label>'+chipsOrigem('mOrigemChips',movOrigem,'escolherMovOrigem')+'</div>'+
     '<label class="campo">Data</label><input id="mdata" type="date" value="'+hojeISO()+'"/>'+
     '<button class="primario" id="mBtn">Salvar lançamento</button>',
@@ -587,8 +677,8 @@ async function salvarMov(){
   const descMov=document.getElementById('md').value.trim();
   const dataMov=document.getElementById('mdata').value||hojeISO();
   const rep=movimentoRepetido({tipo:movTipo, valor:v, descricao:descMov, data:dataMov});
-  if(rep && !confirm('ATENÇÃO — parece repetido.\n\nJá existe um lançamento de '+brl(rep.valor)+
-      ' em '+dm(dataMov)+' com a mesma descrição.\n\nSalvar assim mesmo?')) return;
+  if(rep && !await confirmarTexto('ATENÇÃO — parece repetido.\n\nJá existe um lançamento de '+brl(rep.valor)+
+      ' em '+dm(dataMov)+' com a mesma descrição.\n\nSalvar assim mesmo?','Salvar assim mesmo')) return;
   const b=document.getElementById('mBtn'); b.textContent='Salvando…'; b.disabled=true;
   try{
     await api('movimentos',{method:'POST',body:JSON.stringify({
@@ -605,7 +695,7 @@ async function apagarMov(id){
   if(!podeFazer('excluir')){ bloqueado('excluir'); return; }
   const m=movimentos.filter(function(x){return x.id===id})[0];
   if(m && !podeEditar(m)){ alert('Este lançamento tem mais de 72 horas e não pode mais ser excluído.'); return; }
-  if(!confirm('Apagar este lançamento?'))return;
+  if(!await confirmarTexto('Apagar este lançamento?','Apagar',true))return;
   try{
     await registrar('EXCLUIU', m&&m.tipo==='ENTRADA'?'Entrada':'Saída', (m&&m.desc)||'', m&&m.valor, m?{data_hora:new Date(m.ts).toISOString(),tipo:m.tipo,categoria:m.categoria,valor:m.valor,descricao:m.desc}:null);
     await api('movimentos?id=eq.'+id,{method:'DELETE'}); fecharFolha(); await recarregar();
@@ -634,7 +724,7 @@ function blocoPanoramaGestao(){
   const pctReal = acumulado>0 ? Math.min(999,(aPagarTudo/acumulado*100)) : (aPagarTudo>0?999:0);
   const pctTxt = Math.round(pctReal);
   const corTxt = pctReal<60?'var(--emerald)':pctReal<90?'#8A5A00':'var(--rose)';
-  const bg  = pctReal<60?'#E7F6EF':pctReal<90?'#FDF1DC':'#FDECEC';
+  const bg  = pctReal<60?'#EEEAE9':pctReal<90?'#EEEAE9':'#EEEAE9';
   const msg = pctReal<60?'Caixa folgado'
     : pctReal<90?'Caixa apertado'
     : 'Quase tudo comprometido';
@@ -728,10 +818,10 @@ function linhaContaItem(c){
   const dias=diasAte(c.venc);
   const receber=c.tipo==='RECEBER';
   const st = c.status==='PAGO'
-    ? {t:(receber?'Recebido':'Pago')+' '+dm(c.dataBaixa||c.venc), c:'var(--emerald)',bg:'#E7F6EF'}
-    : dias<0  ? {t:'Atrasado',c:'var(--rose)',bg:'#FDECEC'}
-    : dias===0? {t:'Vence hoje',c:'var(--rose)',bg:'#FDECEC'}
-    : dias<=3 ? {t:'Vence em '+dias+'d',c:'#8A5A00',bg:'#FDF1DC'}
+    ? {t:(receber?'Recebido':'Pago')+' '+dm(c.dataBaixa||c.venc), c:'var(--emerald)',bg:'#EEEAE9'}
+    : dias<0  ? {t:'Atrasado',c:'var(--rose)',bg:'#EEEAE9'}
+    : dias===0? {t:'Vence hoje',c:'var(--rose)',bg:'#EEEAE9'}
+    : dias<=3 ? {t:'Vence em '+dias+'d',c:'#8A5A00',bg:'#EEEAE9'}
     : {t:'Vence '+dm(c.venc),c:'var(--muted)',bg:'#EEEAE9'};
   const parcial=c.status==='PARCIAL';
   const mv=(c.status==='PAGO'||parcial)?movimentoDaConta(c.id):null;
@@ -741,7 +831,7 @@ function linhaContaItem(c){
     '<div style="font-size:14px;font-weight:500">'+escapeHtml(c.desc)+'</div>'+
     '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">'+
       '<span class="tag" style="color:'+st.c+';background:'+st.bg+'">'+st.t+'</span>'+
-      (parcial?'<span class="tag" style="color:#8A5A00;background:#FDF1DC">Parcial</span>':'')+
+      (parcial?'<span class="tag" style="color:#8A5A00;background:#EEEAE9">Parcial</span>':'')+
       (c.categoria?'<span class="tag" style="color:var(--muted);background:#EEEAE9">'+escapeHtml(c.categoria)+'</span>':'')+
       (og?'<span class="tag" style="color:'+og.c+';background:'+og.bg+'">'+og.t+'</span>':'')+
     '</div></div>'+
@@ -812,7 +902,7 @@ async function copiarLinha(linha){
     await navigator.clipboard.writeText(linha);
     alert('Linha digitável copiada.');
   }catch(e){
-    prompt('Copie manualmente:', linha);
+    mostrarTextoCopia('Copie a linha digitável', linha);
   }
 }
 function abrirContaDetalhe(id){
@@ -869,7 +959,7 @@ async function desfazerUltimoPagamento(id){
   const pagamentos=movimentosDaConta(id);
   const ultimo=pagamentos[0];
   if(!ultimo){ alert('Nenhum pagamento registrado para desfazer.'); return; }
-  if(!confirm('Desfazer o pagamento de '+brl(ultimo.valor)+' ('+dm(dataLocal(ultimo.ts))+')?\n\nO lançamento correspondente sairá do caixa.')) return;
+  if(!await confirmarTexto('Desfazer o pagamento de '+brl(ultimo.valor)+' ('+dm(dataLocal(ultimo.ts))+')?\n\nO lançamento correspondente sairá do caixa.','Desfazer',true)) return;
   try{
     // remove só o pagamento mais recente — pagamentos parciais anteriores
     // continuam valendo, a conta volta a PARCIAL (ou PENDENTE se era o único)
@@ -896,7 +986,7 @@ function abrirConta(){
      '<label class="fotoAlt"><span>ou enviar uma foto do boleto</span><input type="file" accept="image/*" capture="environment" onchange="fotoBoleto(event)" style="display:none"/></label>'+
      '<div id="cFoto" class="dica" style="margin:8px 0 2px"></div>':'')+
     '<label class="campo">'+(boleto?'Distribuidor':despesa?'Descrição da despesa':'Cliente / descrição')+'</label>'+
-    '<input id="cd" list="sugConta" oninput="aplicarSugestao(\'cd\',\'dCats\',\'DESPESA\',\'escolherDespCat\')" placeholder="'+(boleto?'Ex: Itafarma':despesa?'Ex: Frete da entrega':'Ex: Convênio X')+'"/>'+listaSugestoes('sugConta')+
+    '<input id="cd" data-sug="1" autocomplete="off" oninput="aplicarSugestao(\'cd\',\'dCats\',\'DESPESA\',\'escolherDespCat\')" placeholder="'+(boleto?'Ex: Itafarma':despesa?'Ex: Frete da entrega':'Ex: Convênio X')+'"/>'+listaSugestoes('sugConta')+
     (despesa?'<label class="campo">Categoria</label><div id="dCatsSug" class="sugLinha"></div><div class="chips" id="dCats"></div>':'')+
     (boleto?'<label class="campo">Linha digitável (opcional — preenche valor e vencimento)</label><input id="cl" inputmode="numeric" oninput="autoLinha()" placeholder="Números do boleto"/>':'')+
     '<label class="campo">Valor</label><input id="cv" inputmode="numeric" placeholder="0,00" oninput="mascaraMoeda(this);previa(\'cv\',\'cPrev\')"/><div id="cPrev" class="previa"></div>'+
@@ -1383,7 +1473,7 @@ async function apagarConta(id){
   const aviso = (c && c.status==='PAGO')
     ? 'Apagar esta conta? O lançamento correspondente também sairá do caixa.'
     : 'Apagar esta conta?';
-  if(!confirm(aviso))return;
+  if(!await confirmarTexto(aviso,'Apagar',true))return;
   try{
     await registrar('EXCLUIU', c&&c.origem==='BOLETO'?'Boleto':'Conta', (c&&c.desc)||'', c&&c.valor, c?{tipo:c.tipo,origem:c.origem,categoria:c.categoria,valor:c.valor,vencimento:c.venc,descricao:c.desc,status:c.status,documento:c.documento}:null);
     await api('contas?id=eq.'+id,{method:'DELETE'}); fecharFolha&&fecharFolha(); await recarregar();
@@ -1478,33 +1568,34 @@ function vAnalise(){
       retirada='<div class="cmpCard" style="margin-top:8px">'+
         '<div class="cmpCardTopo"><span>Meta de retirada ('+metaLucroPct+'% do saldo disponível)</span><strong>'+brl(sit.retiradaAlvo)+'</strong></div>'+
         '<div class="cmpMini">Já retirado no mês: '+brl(sit.jaRetirado)+'</div>'+
-        '<div class="cmpCardTopo" style="margin-top:6px"><span>'+(dentro?'Ainda cabe retirar':'Passou da meta em')+'</span><strong style="color:'+(dentro?'inherit':'var(--rose)')+'">'+brl(Math.abs(sit.restante))+'</strong></div>'+
+        '<div class="cmpCardTopo" style="margin-top:6px"><span>'+(dentro?'Disponível para retirada':'Excedeu a meta em')+'</span><strong style="color:'+(dentro?'inherit':'var(--rose)')+'">'+brl(Math.abs(sit.restante))+'</strong></div>'+
       '</div>';
     }catch(e){ console.error(e); }
   }
   const metas=(cartaoMetaGastos()||'<div class="vazio">Nenhum teto de gastos configurado. Defina em Menu → Usuários e permissões.</div>')+retirada;
 
-  return seletor+
-    '<h1 class="blocoTit">Como estou</h1>'+
-    blocoPanoramaGestao()+
-    blocoProjecao()+
-    '<h2 class="sec">Saldo do período</h2>'+saldo+
-    '<h1 class="blocoTit">Metas</h1>'+metas+
-    (podeFazer('relatorios')?'<div class="grupoAcoes" style="margin-top:8px">'+linhaAcao('Detalhar meta de retirada','Saldo disponível, base de cálculo e retiradas','abrirMetaLucro()')+'</div>':'')+
-    '<h1 class="blocoTit">Comparar</h1>'+
+  return '<div class="gridAnalise">'+
+    '<div class="gCel"><h1 class="blocoTit" style="margin-top:0">Como está o mês</h1>'+blocoPanoramaGestao()+'</div>'+
+    '<div class="gCel">'+blocoProjecao()+'</div>'+
+    '<div class="gCel"><h1 class="blocoTit" style="margin-top:0">Metas</h1>'+metas+
+      (podeFazer('relatorios')?'<div class="grupoAcoes" style="margin-top:8px">'+linhaAcao('Detalhar meta de retirada','Saldo disponível, base de cálculo e retiradas','abrirMetaLucro()')+'</div>':'')+'</div>'+
+    '<div class="gCel"><h1 class="blocoTit" style="margin-top:0">Comparar</h1>'+
     '<div class="grupoAcoes">'+
-      linhaAcao('Mês atual × mês anterior','Vendas, saídas e saldo lado a lado','abrirComparativo()')+
+      linhaAcao('Mês atual × mês anterior','Faturamento, saídas e saldo lado a lado','abrirComparativo()')+
       linhaAcao('Evolução mensal','Últimos 6 meses','abrirEvolucao()')+
       linhaAcao('Visão anual','Resultado mês a mês no ano','abrirVisaoAnual()')+
-      linhaAcao('Histórico por mês','Abrir um mês anterior no período acima','abrirMesesAnteriores()')+
     '</div>'+
-    '<h1 class="blocoTit">Detalhar</h1>'+
+    '<h1 class="blocoTit">Relatórios</h1>'+
     '<div class="grupoAcoes">'+
       linhaAcao('DRE do mês','Demonstrativo de resultado','abrirDRE()')+
       linhaAcao('Saídas por categoria, mês a mês','Quadro comparativo','abrirSaidasCategoriasMeses()')+
-      linhaAcao('Exportar lançamentos (CSV)','Planilha do período selecionado','exportarCsv()')+
-    '</div>'+
-    detalhe;
+      linhaAcao('Histórico por mês','Abrir um mês anterior','abrirMesesAnteriores()')+
+      linhaAcao('Exportar lançamentos (CSV)','Planilha do período escolhido abaixo','exportarCsv()')+
+    '</div></div>'+
+    '<div class="gCel gFull"><details class="recolhe" style="margin-top:0"><summary>Detalhamento por período (saldo e categorias)</summary>'+
+      seletor+'<h2 class="sec">Saldo do período</h2>'+saldo+detalhe+
+    '</details></div>'+
+  '</div>';
 }
 // Atalho pra ver um mês passado sem digitar datas: escolhe o mês e o
 // relatório já recalcula (entradas/saídas por categoria, CSV etc.) pra ele.

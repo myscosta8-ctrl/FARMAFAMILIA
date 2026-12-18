@@ -336,7 +336,7 @@ async function enviarExtratoCred(id){
   const dig=String(c.telefone||'').replace(/\D/g,'');
   if(dig.length>=10){ window.open('https://wa.me/'+(dig.length<=11?'55'+dig:dig)+'?text='+encodeURIComponent(texto),'_blank'); return; }
   try{ await navigator.clipboard.writeText(texto); alert('Extrato copiado. Cole na conversa com o cliente.'); }
-  catch(e){ prompt('Copie o extrato:',texto); }
+  catch(e){ mostrarTextoCopia('Copie o extrato',texto); }
 }
 
 // ============================================================
@@ -710,4 +710,26 @@ async function confirmarImportacao(){
     b.disabled=false; b.textContent='Tentar novamente';
     alert('Importados '+feitos+' produtos antes do erro. '+credErroAmigavel(e)+'\nAbra a importação de novo para continuar de onde parou.');
   }
+}
+
+
+// Escolha rápida do cliente para registrar uma compra (usada pelo atalho "+")
+let escCliBusca='';
+function abrirEscolhaClienteCred(){
+  if(!podeFazer('crediario')){ bloqueado('crediario'); return; }
+  escCliBusca=''; fecharFolha();
+  abrirFolha('Compra no crediário',
+    '<div class="dica" style="margin-top:0">Escolha o cliente.</div>'+
+    '<input id="ecBusca" placeholder="Buscar cliente" oninput="escCliBusca=this.value;escCliDesenhar()"/>'+
+    '<div id="ecLista"></div>'+
+    '<button class="btnS" style="margin-top:12px;width:100%" onclick="abrirFormCliente()">+ Novo cliente</button>',
+    function(){ escCliDesenhar(); });
+}
+function escCliDesenhar(){
+  const el=document.getElementById('ecLista'); if(!el) return;
+  const q=credNorm(escCliBusca);
+  const l=clientesCred.filter(function(c){ return !q||credNorm(c.nome).indexOf(q)>=0; }).slice(0,50);
+  el.innerHTML=l.length?'<div class="grupoAcoes" style="margin-top:8px">'+l.map(function(c){
+    return linhaAcao(escapeHtml(c.nome),'', "abrirCompraCred('"+c.id+"')");
+  }).join('')+'</div>':'<div class="vazio">'+(clientesCred.length?'Nenhum cliente encontrado.':'Nenhum cliente cadastrado ainda.')+'</div>';
 }

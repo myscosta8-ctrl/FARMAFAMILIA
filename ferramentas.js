@@ -133,7 +133,7 @@ function cartaoMetaGastos(){
   const pctBarra = Math.max(0,Math.min(100,Math.round(pctReal)));
   const pctTxt = Math.round(pctReal);
   const cor = pctReal<80?'var(--emerald)':pctReal<100?'#8A5A00':'var(--rose)';
-  const bg  = pctReal<80?'#E7F6EF':pctReal<100?'#FDF1DC':'#FDECEC';
+  const bg  = pctReal<80?'#EEEAE9':pctReal<100?'#EEEAE9':'#EEEAE9';
   const msg = pctReal<80?'Dentro do planejado'
     : pctReal<100?'Perto do teto do mês'
     : 'Passou do teto planejado para o mês';
@@ -400,7 +400,7 @@ async function restaurarBackup(ev){
   try{ pacote=JSON.parse(await f.text()); }
   catch(e){ if(aviso){ aviso.textContent='Arquivo inválido.'; aviso.style.color='var(--rose)'; } return; }
   if(!pacote.tabelas){ if(aviso){ aviso.textContent='Este arquivo não parece um backup do Farma Família.'; aviso.style.color='var(--rose)'; } return; }
-  if(!confirm('Restaurar a partir de '+(pacote.gerado_em?new Date(pacote.gerado_em).toLocaleString('pt-BR'):'?')+'?\n\n'+totaisBackup(pacote)+'\n\nSó serão adicionados registros que não existem hoje.')) return;
+  if(!await confirmarTexto('Restaurar a partir de '+(pacote.gerado_em?new Date(pacote.gerado_em).toLocaleString('pt-BR'):'?')+'?\n\n'+totaisBackup(pacote)+'\n\nSó serão adicionados registros que não existem hoje.','Restaurar')) return;
 
   // ids já presentes, para não duplicar
   const existentes={};
@@ -438,8 +438,8 @@ function lembrarBackup(){
     if(iso) dias=Math.floor((Date.now()-new Date(iso).getTime())/86400000);
     if(dias>=7){
       localStorage.setItem('avisoBackupDia',hoje);
-      setTimeout(function(){
-        if(confirm('Faz '+(iso?dias+' dias':'um tempo')+' que não é feito um backup dos dados.\n\nQuer gerar um agora? (leva alguns segundos)')) baixarBackup();
+      setTimeout(async function(){
+        if(await confirmarTexto('Faz '+(iso?dias+' dias':'um tempo')+' que não é feito um backup dos dados.\n\nQuer gerar um agora? (leva alguns segundos)','Gerar backup')) baixarBackup();
       },1500);
     }
   }catch(e){}
@@ -529,7 +529,7 @@ async function restaurarDoHistorico(idLog){
   try{ const r=await api('historico?id=eq.'+idLog+'&select=*'); reg=r&&r[0]; }catch(e){}
   if(!reg||!reg.detalhe){ alert('Não há dados guardados para recuperar este item.'); return; }
   const d=reg.detalhe;
-  if(!confirm('Recuperar "'+(d.descricao||reg.descricao||'')+'"?')) return;
+  if(!await confirmarTexto('Recuperar "'+(d.descricao||reg.descricao||'')+'"?','Recuperar')) return;
   try{
     if(reg.entidade==='Entrada'||reg.entidade==='Saída'){
       await api('movimentos',{method:'POST',body:JSON.stringify({
@@ -559,6 +559,10 @@ function abrirMenu(){
       '<div class="drIcone">'+icone+'</div>'+
       '<div><div class="drTit">'+titulo+'</div>'+(sub?'<div class="drSub">'+sub+'</div>':'')+'</div></button>';
   };
+  const grupo=function(titulo,corpo){
+    if(!corpo) return '';
+    return '<details class="drGrupo"><summary><span>'+titulo+'</span><span class="drSeta">›</span></summary>'+corpo+'</details>';
+  };
   if(visaoSimples){
     ov.innerHTML='<div class="drawer" id="drawer">'+
       '<div class="drTopo"><div class="marca"><img src="icone-192.png" alt=""/></div>'+
@@ -568,7 +572,7 @@ function abrirMenu(){
       item(IC.rel,'Evolução da farmácia','Últimos 6 meses',"abrirEvolucao()")+
       '<div class="drSecao">Conta</div>'+
       item(IC.sair,'Sair do aplicativo','',"sair()")+
-      '<div class="drRodape">Farma Família · build 2026-12-18-4</div></div>';
+      '<div class="drRodape">Farma Família · build 2026-12-18-8</div></div>';
     document.body.appendChild(ov);
     requestAnimationFrame(function(){ const d=document.getElementById('drawer'); if(d) d.classList.add('drAberto'); });
     return;
@@ -578,25 +582,21 @@ function abrirMenu(){
       '<div><div class="drNome">Farma Família</div><div class="drEmail">'+escapeHtml((s&&s.email)||'')+'</div>'+
       (souAdmin?'<span class="selo">Administrador</span>':'<span class="selo seloOp">Operador</span>')+'</div></div>'+
 
-    '<div class="drSecao">Dia a dia</div>'+
-    item(IC.relogio,'Despesas recorrentes','Aluguel, energia, salários…',"abrirRecorrentes()")+
-    item(IC.alerta,'Avisos de vencimento',(avisosLigados()?'Ligados':'Desligados'),"pedirPermissaoAviso()")+
+    grupo('Rotina',
+      item(IC.relogio,'Despesas recorrentes','Aluguel, energia, salários…',"abrirRecorrentes()")+
+      item(IC.alerta,'Alertas de vencimento',(avisosLigados()?'Ligados':'Desligados'),"pedirPermissaoAviso()")+
+      item(IC.clientes,'Catálogo de produtos','Nome e código de barras do crediário',"abrirCatalogoCred()"))+
+    grupo('Ajustes',
+      item(IC.contas,'Categorias','Criar, renomear e excluir',"abrirGerenciarCategorias()")+
+      (souAdmin?item(IC.sair,'Usuários e permissões','Acessos, teto de gastos e meta de retirada',"abrirAdministracao()"):''))+
+    grupo('Dados',
+      (souAdmin?item(IC.baixar,'Backup e restauração','Automático diário e cópia em arquivo',"abrirBackup()"):'')+
+      item(IC.relogio,'Histórico de movimentações','Quem lançou, editou ou excluiu',"abrirHistorico()")+
+      item(IC.lupa,'Manutenção','Auditoria, duplicidades e reclassificação',"abrirManutencao()"))+
+    grupo('Conta',
+      item(IC.sair,'Sair do aplicativo','',"sair()"))+
 
-    '<div class="drSecao">Cadastros</div>'+
-    item(IC.contas,'Gerenciar categorias','Criar, renomear, excluir',"abrirGerenciarCategorias()")+
-    item(IC.clientes,'Catálogo de produtos','Nome e código de barras do crediário',"abrirCatalogoCred()")+
-    item(IC.rel,'Reclassificação em massa','Corrigir a categoria de vários lançamentos',"abrirReclassificar()")+
-
-    (souAdmin?'<div class="drSecao">Segurança</div>'+
-      item(IC.sair,'Usuários e permissões','Quem pode o quê · teto de gastos · meta de retirada',"abrirAdministracao()")+
-      item(IC.baixar,'Backup e restauração','Automático diário e cópia em arquivo',"abrirBackup()"):'')+
-
-    '<div class="drSecao">Conferência</div>'+
-    item(IC.relogio,'Histórico de movimentações','Quem lançou, editou ou excluiu',"abrirHistorico()")+
-    item(IC.lupa,'Auditoria de consistência','Verifica a sincronização dos dados',"abrirAuditoria()")+
-    item(IC.contas,'Conferência de duplicidades','Procura lançamentos repetidos',"conferirDuplicados()")+
-
-    '<div class="drRodape">Farma Família · controle comercial · build 2026-12-18-4</div>'+
+    '<div class="drRodape">Farma Família · controle comercial · build 2026-12-18-8</div>'+
   '</div>';
   document.body.appendChild(ov);
   requestAnimationFrame(function(){ const d=document.getElementById('drawer'); if(d) d.classList.add('drAberto'); });
@@ -672,7 +672,7 @@ function abrirAuditoria(){
 
   abrirFolha('Auditoria dos dados',
     (p.length
-      ? '<div class="totalAberto" style="background:#FDECEC;border-color:#F0C4CB;color:var(--rose)">'+
+      ? '<div class="totalAberto" style="background:#EEEAE9;border-color:var(--line);color:var(--rose)">'+
           '<span>'+p.length+' ponto(s) a revisar</span><strong>'+nomesG.length+' tipo(s)</strong></div>'+
         nomesG.map(function(g){
           return '<h2 class="sec" style="margin-top:12px">'+g+' ('+grupos[g].length+')</h2>'+
@@ -699,7 +699,7 @@ async function corrigirAuditoria(dadosEnc){
     }else if(d.tipo==='marcarPago'){
       await api('contas?id=eq.'+d.id,{method:'PATCH',body:JSON.stringify({status:'PAGO'})});
     }else if(d.tipo==='unificar'){
-      if(!confirm('Passar tudo que está como "'+d.de+'" para "'+d.para+'"?')) return;
+      if(!await confirmarTexto('Passar tudo que está como "'+d.de+'" para "'+d.para+'"?','Unificar')) return;
       const movs=movimentos.filter(function(m){ return m.desc===d.de; });
       const cts=contas.filter(function(c){ return c.desc===d.de; });
       for(let i=0;i<movs.length;i++) await api('movimentos?id=eq.'+movs[i].id,{method:'PATCH',body:JSON.stringify({descricao:d.para})});
@@ -760,8 +760,8 @@ function painelVencimentos(lista){
         (grupo.atrasado.length?' · '+grupo.atrasado.length+' em atraso':'')+'</div>'+
     '</section>'+
     '<div class="vcGrade">'+
-      bloco('Vence hoje', ateHoje, 'var(--rose)', '#FDECEC', 'hoje')+
-      bloco('Nesta semana', ateSemana, '#8A5A00', '#FDF1DC', 'semana')+
+      bloco('Vence hoje', ateHoje, 'var(--rose)', '#EEEAE9', 'hoje')+
+      bloco('Nesta semana', ateSemana, '#8A5A00', '#EEEAE9', 'semana')+
       bloco('Neste mês', ateMes, 'var(--pine)', 'var(--amberSoft)', 'mes')+
       bloco('Depois', depoisMes, 'var(--muted)', '#EEEAE9', 'depois')+
     '</div>'+
@@ -846,7 +846,7 @@ async function aplicarCategoriaGrupo(cat){
   // as contas com a mesma descrição também mudam, para as duas telas baterem
   const alvosContas=contas.filter(function(c){ return textoIgual(c.desc,grupoAlvo); });
   if(!alvos.length && !alvosContas.length) return;
-  if(!confirm('Marcar como "'+cat+'":\n\n· '+alvos.length+' lançamento(s) do caixa\n· '+alvosContas.length+' conta(s)\n\nConfirmar?')) return;
+  if(!await confirmarTexto('Marcar como "'+cat+'":\n\n· '+alvos.length+' lançamento(s) do caixa\n· '+alvosContas.length+' conta(s)\n\nConfirmar?','Confirmar')) return;
   try{
     for(let i=0;i<alvos.length;i++){
       await api('movimentos?id=eq.'+alvos[i].id,{method:'PATCH',body:JSON.stringify({categoria:cat})});
@@ -910,7 +910,7 @@ let recCat='Outros';
 function abrirNovaRecorrente(){
   recCat='Outros'; fecharFolha();
   abrirFolha('Nova conta de todo mês',
-    '<label class="campo">Descrição</label><input id="rd" list="sugConta2" placeholder="Ex: Aluguel, Internet, Energia"/>'+listaSugestoes('sugConta2')+
+    '<label class="campo">Descrição</label><input id="rd" data-sug="1" autocomplete="off" placeholder="Ex: Aluguel, Internet, Energia"/>'+listaSugestoes('sugConta2')+
     '<label class="campo">Valor</label><input id="rv" inputmode="numeric" placeholder="0,00" oninput="mascaraMoeda(this);previa(\'rv\',\'rPrev\')"/><div id="rPrev" class="previa"></div>'+
     '<label class="campo">Vence todo dia</label><input id="rdia" type="number" min="1" max="31" value="10"/>'+
     '<label class="campo">Categoria</label><div class="chips" id="rCats"></div>'+
@@ -940,7 +940,7 @@ async function salvarRecorrente(){
   }catch(e){ alert(e.message); b.textContent='Salvar'; b.disabled=false; }
 }
 async function apagarRecorrente(id){
-  if(!confirm('Parar de gerar esta conta todo mês?\n\nAs contas já criadas continuam.')) return;
+  if(!await confirmarTexto('Parar de gerar esta conta todo mês?\n\nAs contas já criadas continuam.','Parar de gerar',true)) return;
   try{ await api('recorrentes?id=eq.'+id,{method:'DELETE'}); await carregarRecorrentes(); fecharFolha(); abrirRecorrentes(); }
   catch(e){ alert(e.message); }
 }
@@ -1115,7 +1115,7 @@ function confirmarRepetido(r){
     const ov=document.createElement('div');
     ov.className='overlay';
     const corIcone = r.forte ? 'var(--rose)' : '#8A5A00';
-    const corFundo = r.forte ? '#FDECEC' : '#FDF1DC';
+    const corFundo = r.forte ? '#EEEAE9' : '#EEEAE9';
     ov.innerHTML='<div class="folha"><div class="folhaAlca"></div>'+
       '<div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">'+
         '<div class="iconC" style="background:'+corFundo+';color:'+corIcone+'">'+IC.alerta+'</div>'+
@@ -1404,4 +1404,17 @@ async function removerUsuario(emailCod){
     await carregarOperadores();
     fecharFolha(); abrirAdministracao();
   }catch(e){ alert(e.message); }
+}
+
+
+// Ferramentas de conferência e correção, reunidas numa tela só.
+function abrirManutencao(){
+  fecharFolha();
+  abrirFolha('Manutenção',
+    '<div class="dica" style="margin-top:0">Ferramentas de conferência e correção dos dados.</div>'+
+    '<div class="grupoAcoes">'+
+      linhaAcao('Auditoria de consistência','Verifica a sincronização dos dados',"fecharFolha();abrirAuditoria()")+
+      linhaAcao('Conferência de duplicidades','Procura lançamentos repetidos',"fecharFolha();conferirDuplicados()")+
+      linhaAcao('Reclassificação em massa','Corrigir a categoria de vários lançamentos',"fecharFolha();abrirReclassificar()")+
+    '</div>');
 }

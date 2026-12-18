@@ -6,7 +6,7 @@
     --pineDark:#8E1A15;    /* vermelho escuro */
     --amber:#B7251E;       /* ação principal */
     --amberGlass:#FFD9D5;  /* texto suave sobre vermelho */
-    --amberSoft:#FDECEA;   /* fundo rosado bem claro */
+    --amberSoft:#EEEAE9;   /* fundo rosado bem claro */
     --ink:#241110;--paper:#F7F4F3;--card:#fff;
     --emerald:#0F9D6A;     /* entradas */
     --rose:#C9304A;        /* saídas */
@@ -69,7 +69,7 @@
   .btnP{background:var(--amber);color:#fff;border:none;border-radius:11px;padding:11px 16px;font-size:14px;font-weight:600;cursor:pointer;font-family:var(--i)}
   .btnS{background:var(--card);color:var(--pine);border:1px solid var(--line);border-radius:11px;padding:11px 16px;font-size:14px;font-weight:600;cursor:pointer;font-family:var(--i);display:inline-flex;align-items:center;justify-content:center;gap:8px}
   .btnS svg{width:17px;height:17px}
-  .pagarBtn{margin-top:6px;font-size:11.5px;font-weight:600;color:var(--emerald);background:#E7F6EF;border:none;border-radius:8px;padding:5px 10px;cursor:pointer}
+  .pagarBtn{margin-top:6px;font-size:11.5px;font-weight:600;color:var(--emerald);background:#EEEAE9;border:none;border-radius:8px;padding:5px 10px;cursor:pointer}
   .fab{position:fixed;right:max(20px,calc(50% - 220px + 20px));bottom:92px;width:52px;height:52px;border-radius:16px;background:var(--amber);border:none;box-shadow:0 6px 16px rgba(183,37,30,.35);display:grid;place-items:center;cursor:pointer}
   .fab svg{width:24px;height:24px;color:#fff}
 
@@ -83,7 +83,7 @@
   label.campo{font-size:12px;font-weight:600;color:var(--muted);display:block;margin:10px 0 6px}
   input,select{width:100%;border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;font-size:16px;font-family:var(--i);background:#fff;color:var(--ink);transition:border-color .12s,box-shadow .12s}
   input:focus,select:focus{outline:none;border-color:var(--amber);box-shadow:0 0 0 3px rgba(217,147,10,.15)}
-  .toggle{display:flex;background:#EAEFEC;border-radius:12px;padding:4px;margin-bottom:6px}
+  .toggle{display:flex;background:#EEEAE9;border-radius:12px;padding:4px;margin-bottom:6px}
   .toggle button{flex:1;border:none;border-radius:9px;padding:9px 0;font-size:14px;font-weight:600;cursor:pointer;font-family:var(--i);background:transparent;color:var(--muted);transition:background .15s,color .15s}
   .chips{display:flex;gap:8px;flex-wrap:wrap}
   .chip{border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:8px 13px;font-size:13px;font-weight:500;color:var(--muted);cursor:pointer;font-family:var(--i);transition:transform .1s,border-color .12s,background .12s}
@@ -106,7 +106,7 @@
   .msBarra{height:7px;background:#F0ECEB;border-radius:4px;margin-top:7px;overflow:hidden}
   .msBarra span{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--pineSoft),var(--pine))}
   .msQtd{font-size:10.5px;color:var(--muted);margin-top:4px}
-  .msTotal{display:flex;justify-content:space-between;align-items:center;background:var(--amberSoft);border:1px solid #F5D5D1;border-radius:12px;padding:11px 14px;font-size:13px;color:var(--pine);margin-top:9px}
+  .msTotal{display:flex;justify-content:space-between;align-items:center;background:var(--amberSoft);border:1px solid var(--line);border-radius:12px;padding:11px 14px;font-size:13px;color:var(--pine);margin-top:9px}
   .msTotal strong{font-family:var(--g);font-size:16px}
   .vcTotal{background:linear-gradient(150deg,var(--pineSoft),var(--pineDark));border-radius:18px;padding:16px 18px;color:#fff}
   .vcTotalRot{font-size:12.5px;color:var(--amberGlass)}
@@ -176,7 +176,7 @@
   .catBarra{height:6px;background:#EEEAE9;border-radius:4px;margin-top:7px;overflow:hidden}
   .catBarra div{height:100%;border-radius:4px}
   .catPct{font-size:10.5px;color:var(--muted);margin-top:5px}
-  .totalAberto{display:flex;justify-content:space-between;align-items:center;background:var(--amberSoft);border:1px solid #F5D5D1;border-radius:12px;padding:11px 14px;font-size:13px;color:var(--pine)}
+  .totalAberto{display:flex;justify-content:space-between;align-items:center;background:var(--amberSoft);border:1px solid var(--line);border-radius:12px;padding:11px 14px;font-size:13px;color:var(--pine)}
   .totalAberto strong{font-family:var(--g);font-size:16px}
   .previa{font-size:13px;font-weight:600;color:var(--emerald);text-align:center;min-height:18px;margin-top:6px}
   .chave{width:46px;height:27px;border-radius:14px;background:#D6CFCD;border:none;position:relative;cursor:pointer;flex-shrink:0;transition:background .15s}
@@ -207,7 +207,7 @@
   .detLinha{display:flex;justify-content:space-between;padding:10px 2px;border-bottom:1px solid var(--line);font-size:13.5px}
   .detLinha span{color:var(--muted)}
   .detLinha strong{font-weight:600}
-  .btnExcluir{width:100%;background:transparent;color:var(--rose);border:1px solid #F0C4CB;border-radius:12px;padding:12px;font-size:14px;font-weight:600;cursor:pointer;font-family:var(--i);margin-top:10px}
+  .btnExcluir{width:100%;background:transparent;color:var(--rose);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:14px;font-weight:600;cursor:pointer;font-family:var(--i);margin-top:10px}
   .import{display:flex;align-items:center;justify-content:center;gap:10px;background:var(--amberSoft);border:1px dashed var(--pineSoft);border-radius:12px;padding:13px;font-size:13.5px;font-weight:600;color:var(--pine);cursor:pointer;width:100%}
   .import svg{width:18px;height:18px}
   .scanner{position:fixed;inset:0;background:#000;z-index:100;overflow:hidden}
@@ -228,7 +228,7 @@
   #login input:focus{outline:2px solid var(--amber)}
   .logoLogin{width:100%;max-width:260px;display:block;margin:0 auto;border-radius:16px}
   .erro{color:#FFD0CC;font-size:13px;margin-top:12px;min-height:16px}
-  .aviso{background:#FEF3D9;color:#7a5200;border-radius:10px;padding:10px 12px;font-size:12.5px}
+  .aviso{background:#EEEAE9;color:var(--ink);border-radius:10px;padding:10px 12px;font-size:12.5px}
   @keyframes girar{to{transform:rotate(360deg)}}
   .girando{animation:girar 1s linear infinite;display:inline-block}
 
@@ -244,3 +244,83 @@
   details.recolhe>summary{cursor:pointer;padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:13.5px;font-weight:600;color:var(--muted);list-style:none}
   details.recolhe>summary::-webkit-details-marker{display:none}
   details.recolhe[open]>summary{margin-bottom:8px}
+
+  .drGrupo{border-bottom:1px solid var(--line)}
+  .drGrupo>summary{display:flex;justify-content:space-between;align-items:center;cursor:pointer;list-style:none;padding:14px 18px;font-size:13px;font-weight:700;color:var(--ink);font-family:var(--g)}
+  .drGrupo>summary::-webkit-details-marker{display:none}
+  .drGrupo .drSeta{color:var(--muted);font-size:18px;line-height:1;transition:transform .15s}
+  .drGrupo[open] .drSeta{transform:rotate(90deg)}
+  .drGrupo[open]{padding-bottom:6px}
+
+  .sugBox{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 20px rgba(0,0,0,.12);overflow:hidden}
+  .sugItem{display:block;width:100%;text-align:left;background:transparent;border:none;border-bottom:1px solid var(--line);padding:11px 13px;font-family:var(--i);font-size:14px;color:var(--ink);cursor:pointer}
+  .sugItem:last-child{border-bottom:none}
+  .sugItem:active{background:#EAE4E2}
+
+
+  /* Início: empilhado no celular; em duas colunas no computador */
+  .gridInicio{display:grid;gap:16px}
+  .gridInicio .sec{margin-top:0}
+
+  /* ============================================================
+     COMPUTADOR (tela larga): menu lateral, conteúdo centralizado,
+     janelas centralizadas e atalho "+" no canto da tela
+     ============================================================ */
+  @media (min-width:960px){
+    body{background:var(--paper)}
+    #app{max-width:none;display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-rows:auto 1fr;min-height:100vh}
+    header{grid-column:1 / -1;grid-row:1;padding:14px 28px}
+    nav{grid-column:1;grid-row:2;position:sticky;top:0;left:auto;bottom:auto;transform:none;width:auto;max-width:none;height:calc(100vh - 68px);align-self:start;flex-direction:column;justify-content:flex-start;gap:4px;padding:18px 12px;background:var(--card);border-right:1px solid var(--line)}
+    nav button{flex:none;display:flex;align-items:center;justify-items:unset;gap:12px;padding:12px 14px;border-radius:12px;color:var(--muted);text-align:left}
+    nav button .ponto{display:none}
+    nav button .txt{font-size:14px;font-weight:600}
+    nav button svg{width:20px;height:20px}
+    nav button:hover{background:#EEEAE9}
+    nav button.on{background:#EEEAE9;color:var(--pine)}
+    main{grid-column:2;grid-row:2;width:100%;max-width:1040px;margin:0 auto;padding:28px 36px 64px;grid-template-columns:1fr 1fr;column-gap:16px}
+    main>*{grid-column:1 / -1}
+    main>div.item{grid-column:auto}
+    main{padding-bottom:110px}
+    main>button.primario,main>.btnP{justify-self:start;width:auto;min-width:260px}
+    .gridInicio{grid-template-columns:1fr 1fr;gap:24px;align-items:stretch}
+    .gridInicio .gA{grid-column:1;grid-row:1}
+    .gridInicio .gC{grid-column:2;grid-row:1;grid-template-rows:auto 1fr}
+    .gridInicio .gC .cmpCard{height:100%;display:flex;flex-direction:column;justify-content:center}
+    .gridInicio .gB{grid-column:1 / -1;grid-row:2}
+    .gridInicio .gD{grid-column:1 / -1;grid-row:3}
+    .vendasBox{grid-template-columns:2fr 1fr 1fr !important;align-items:stretch}
+    .vendasBox .duo{display:contents}
+    .vendasBox .mini{display:flex;flex-direction:column;justify-content:center;padding:18px}
+    .vendasBox .mini .v{font-size:22px}
+    /* Janelas (antes subiam do rodapé): agora centralizadas na tela */
+    .overlay{align-items:center;justify-content:center}
+    .folha{max-width:560px;border-radius:20px;max-height:86vh;padding:20px 24px 26px;margin:0;animation:fadeIn .18s ease;box-shadow:0 20px 60px rgba(36,17,16,.30)}
+    .folhaAlca{display:none}
+    /* Atalho "+" no canto inferior direito da tela */
+    .fab{right:36px;bottom:36px}
+    /* Menu lateral direito um pouco mais largo */
+    .drawer{max-width:380px}
+    /* Entrada de login centralizada em cartão */
+    #login{max-width:none;align-items:center}
+    #login>*{width:100%;max-width:400px}
+    /* Interação com mouse */
+    .item[onclick],.linhaAcao,.drItem,.chip,.btnS,.primario,.btnP{transition:background .12s,box-shadow .12s}
+    .item[onclick]:hover{box-shadow:0 2px 10px rgba(36,17,16,.08);border-color:#D9CFCC}
+    .linhaAcao:hover,.drItem:hover,.sugItem:hover{background:#F0EBE9}
+    .btnS:hover{background:#F0EBE9}
+    button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--pine);outline-offset:2px}
+  }
+  /* Telas muito largas: um pouco mais de espaço para o conteúdo */
+  @media (min-width:1440px){
+    main{max-width:1180px}
+  }
+  .gridInicio .gA,.gridInicio .gB,.gridInicio .gC{display:grid;gap:10px;align-content:start}
+
+  .gridAnalise,.gridDet{display:grid;gap:16px}
+  .gridAnalise .gCel{display:grid;gap:10px;align-content:start}
+  .gridDet{margin-top:10px}
+  @media (min-width:960px){
+    .gridAnalise{grid-template-columns:1fr 1fr;gap:28px 24px;align-items:start}
+    .gridAnalise .gFull{grid-column:1 / -1}
+    .gridDet{grid-template-columns:1fr 1fr;gap:24px;align-items:start}
+  }
