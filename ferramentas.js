@@ -572,7 +572,7 @@ function abrirMenu(){
       item(IC.rel,'Evolução da farmácia','Últimos 6 meses',"abrirEvolucao()")+
       '<div class="drSecao">Conta</div>'+
       item(IC.sair,'Sair do aplicativo','',"sair()")+
-      '<div class="drRodape">Farma Família · build 2026-12-18-8</div></div>';
+      '<div class="drRodape">Farma Família · build 2026-12-19-9</div></div>';
     document.body.appendChild(ov);
     requestAnimationFrame(function(){ const d=document.getElementById('drawer'); if(d) d.classList.add('drAberto'); });
     return;
@@ -596,7 +596,7 @@ function abrirMenu(){
     grupo('Conta',
       item(IC.sair,'Sair do aplicativo','',"sair()"))+
 
-    '<div class="drRodape">Farma Família · controle comercial · build 2026-12-18-8</div>'+
+    '<div class="drRodape">Farma Família · controle comercial · build 2026-12-19-9</div>'+
   '</div>';
   document.body.appendChild(ov);
   requestAnimationFrame(function(){ const d=document.getElementById('drawer'); if(d) d.classList.add('drAberto'); });
@@ -1090,6 +1090,12 @@ function contaRepetida(d){
     if(c.linha && c.linha===d.linha &&
        c.venc===d.vencimento &&
        Math.abs(c.valor-d.valor)<0.005){
+      // O rascunho que o próprio app salvou na leitura não é repetição: é a mesma conta em preenchimento.
+      if(typeof rascunhoAtualId!=='undefined' && c.id===rascunhoAtualId) continue;
+      if(c.origem==='BOLETO' && c.status==='PENDENTE' && /^Boleto lido/.test(c.desc||'')){
+        if(typeof rascunhoAtualId!=='undefined') rascunhoAtualId=c.id;
+        continue;
+      }
       return {conta:c, motivo:'mesmo código de barras, vencimento e valor', forte:true};
     }
   }

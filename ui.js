@@ -1018,7 +1018,7 @@ let contaJaPaga=false, contaOrigemPag=null;
 // pendente — mesmo que o usuário feche o app sem terminar de preencher,
 // o valor, vencimento e a linha completa já ficam guardados. Se ler de
 // novo (2ª tentativa), atualiza esse mesmo rascunho em vez de duplicar.
-let rascunhoAtualId=null;
+let rascunhoAtualId=null, rascunhoEmCriacao=false;
 async function salvarRascunhoBoleto(valor,vencimentoISO,linhaCompleta,doc,nome){
   if(somenteScanner) return;   // o leitor só envia quando o usuário confirma
   const payload={
@@ -1027,6 +1027,8 @@ async function salvarRascunhoBoleto(valor,vencimentoISO,linhaCompleta,doc,nome){
     valor:valor, vencimento:vencimentoISO, status:'PENDENTE',
     linha_digitavel:linhaCompleta||null, documento:doc||null
   };
+  if(rascunhoEmCriacao) return;   // leituras seguidas da câmera não criam vários rascunhos
+  rascunhoEmCriacao=true;
   try{
     if(rascunhoAtualId){
       delete payload.descricao;   // não sobrescreve um nome já informado
@@ -1036,6 +1038,7 @@ async function salvarRascunhoBoleto(valor,vencimentoISO,linhaCompleta,doc,nome){
       if(resp&&resp[0]) rascunhoAtualId=resp[0].id;
     }
   }catch(e){ console.error('Não consegui salvar o rascunho do boleto:',e); }
+  finally{ rascunhoEmCriacao=false; }
 }
 function escolherContaOrigem(o){
   contaOrigemPag=(contaOrigemPag===o)?null:o;
